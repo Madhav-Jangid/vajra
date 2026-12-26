@@ -72,7 +72,13 @@ go run ./cmd/match -engine-a ./new -engine-b ./old -tc 0.5+0.005 -pairs 400 -con
 
 `-sprt 0,20` stops the match once the result shows that A is nearer 20 Elo better than equal, or the reverse. An engine that goes silent loses the game, is restarted, and is reported with what it was doing. Use at most one game per physical core.
 
-For a rating, run the "Vajra vs Stockfish Strength Ladder" workflow, which plays Stockfish at several strengths with Cute Chess.
+For a rating, run the "Vajra vs Stockfish Strength Ladder" workflow, which plays Stockfish at several strengths with Cute Chess. The summary of its `rating` job shows one rating from all the games. Set `rounds` to 1 for a quick trial, or `vajra_ref` to a commit or tag to rate another version under the same conditions. It uses 120 s + 1 s a move because Stockfish's strength levels are calibrated at that speed.
+
+The margin covers luck only, not errors in Stockfish's levels or the effect of the hardware. To work out the rating again from downloaded games:
+
+```sh
+go run ./cmd/match -rate 'games/*.pgn'
+```
 
 Use `-h` for all options. `-min-score 0.6` makes the command exit with status 3 when player A scores below 60%, which is how CI uses it. A small number of games gives a wide margin, so judge a change by the margin as well as the score.
 

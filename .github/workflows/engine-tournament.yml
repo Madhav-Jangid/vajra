@@ -1,11 +1,29 @@
 name: Vajra vs Stockfish Strength Ladder
 
+# Plays Vajra against Stockfish at several strengths and works out one rating
+# from all the games. The result is in the summary of the "rating" job.
 on:
   workflow_dispatch:
+    inputs:
+      rounds:
+        description: "Openings per job, each played with both colours (1 for a quick trial)"
+        default: "24"
+      vajra_ref:
+        description: "Commit or tag of Vajra to rate (empty: the one the workflow runs on)"
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # stops on errors inside pipes too
 
 jobs:
   tournament:
+    name: Stockfish ${{ matrix.stockfish_elo }}, batch ${{ matrix.batch }}
     runs-on: ubuntu-latest
+    timeout-minutes: 350
 
     strategy:
       fail-fast: false
@@ -14,9 +32,17 @@ jobs:
         # Each batch plays its own openings, so the results can be added up.
         batch: [1, 2, 3]
 
+    env:
+      ROUNDS: ${{ inputs.rounds }}
+      VAJRA_REF: ${{ inputs.vajra_ref }}
+      LEVEL: ${{ matrix.stockfish_elo }}
+      BATCH: ${{ matrix.batch }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -25,11 +51,14 @@ jobs:
 
       - name: Build Vajra UCI
         run: |
-          go build -o vajra ./cmd/uci
+          git worktree add --detach "$RUNNER_TEMP/rated" "${VAJRA_REF:-HEAD}"
+          cd "$RUNNER_TEMP/rated"
+          go build -o "$GITHUB_WORKSPACE/vajra" ./cmd/uci
+          echo "VAJRA_NAME=Vajra $(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
 
       - name: Generate openings
         run: |
-          go run ./cmd/match -write-openings openings.epd -pairs 24 -seed "${{ matrix.stockfish_elo }}${{ matrix.batch }}"
+          go run ./cmd/match -write-openings openings.epd -pairs "$ROUNDS" -seed "$LEVEL$BATCH"
 
       - name: Prepare Stockfish
         run: |
@@ -59,65 +88,95 @@ jobs:
           cmake -B build -DCUTECHESS_WITH_GUI=OFF
           cmake --build build --config Release -j2
 
-          
-      - name: Test Vajra UCI
+      - name: Test both engines
         run: |
-          printf "uci\nisready\nquit\n" | ./vajra
+          printf "uci\nisready\nquit\n" | ./vajra | tee vajra.txt
+          grep -q readyok vajra.txt
 
+          printf "uci\nquit\n" | ./stockfish > stockfish.txt
+          grep -E "^id name|UCI_Elo" stockfish.txt
+
+      # Stockfish's UCI_Elo is calibrated at 120 s + 1 s a move and anchored to the
+      # CCRL 40/4 list, so other time controls would skew the rating. For the same
+      # reason games are played out instead of being adjudicated.
       - name: Run tournament
         run: |
           mkdir -p tournament
 
-          PGN="$GITHUB_WORKSPACE/tournament/vajra-stockfish-${{ matrix.stockfish_elo }}-batch-${{ matrix.batch }}.pgn"
-
           ./cutechess/build/cutechess-cli \
             -engine \
               cmd="$GITHUB_WORKSPACE/vajra" \
-              name="Vajra ${GITHUB_SHA::7}" \
+              name="$VAJRA_NAME" \
               proto=uci \
             -engine \
               cmd="$GITHUB_WORKSPACE/stockfish" \
-              name="Stockfish ${{ matrix.stockfish_elo }}" \
+              name="Stockfish $LEVEL" \
               proto=uci \
               option.UCI_LimitStrength=true \
-              option.UCI_Elo=${{ matrix.stockfish_elo }} \
+              option.UCI_Elo="$LEVEL" \
             -each \
-              tc=40/150 \
-              proto=uci \
+              tc=120+1 \
               option.Threads=1 \
-              option.Hash=512 \
+              option.Hash=256 \
             -openings file=openings.epd format=epd order=sequential \
             -games 2 \
-            -rounds 24 \
+            -rounds "$ROUNDS" \
             -repeat \
             -recover \
             -concurrency 2 \
-            -pgnout "$PGN" | tee tournament.log
+            -pgnout "tournament/vajra-stockfish-$LEVEL-batch-$BATCH.pgn" | tee tournament.log
 
-          {
-            echo '### Vajra against Stockfish ${{ matrix.stockfish_elo }}'
-            echo '```'
-            grep -E '^(Score of|Elo difference)' tournament.log | tail -2
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Check PGN
+      - name: Check that every game was played
         run: |
-          PGN="tournament/vajra-stockfish-${{ matrix.stockfish_elo }}-batch-${{ matrix.batch }}.pgn"
+          played=$(grep -c '^\[Result ' "tournament/vajra-stockfish-$LEVEL-batch-$BATCH.pgn" || true)
+          echo "played $played of $((2 * ROUNDS)) games"
+          test "$played" -eq "$((2 * ROUNDS))"
 
-          echo "Checking: $PGN"
-
-          if [ ! -f "$PGN" ]; then
-            echo "PGN file not found"
-            exit 1
-          fi
-
-          echo "Completed games:"
-          grep -c '^\[Result ' "$PGN" || true
-
+      # Also after a failure, so that finished games still count.
       - name: Upload tournament PGN
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: vajra-stockfish-${{ matrix.stockfish_elo }}-batch-${{ matrix.batch }}
-          path: tournament/vajra-stockfish-${{ matrix.stockfish_elo }}-batch-${{ matrix.batch }}.pgn
+          path: tournament/*.pgn
           retention-days: 30
+
+  rating:
+    needs: tournament
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Download all games
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vajra-stockfish-*
+          path: games
+          merge-multiple: true
+
+      - name: Work out the rating
+        run: |
+          go run ./cmd/match -rate 'games/*.pgn' | tee rating.md
+
+          {
+            echo '## Rating'
+            echo
+            cat rating.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload rating and games
+        uses: actions/upload-artifact@v4
+        with:
+          name: rating
+          path: |
+            rating.md
+            games/*.pgn
+          retention-days: 90

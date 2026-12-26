@@ -144,7 +144,18 @@ func main() {
 
 	openingsOut := flag.String("write-openings", "", "write -pairs generated openings to this EPD file and exit")
 
+	ratePGN := flag.String("rate", "", "print Vajra's rating from the PGN files matching this pattern and exit")
+
 	flag.Parse()
+
+	if *ratePGN != "" {
+		if err := rate(*ratePGN); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		return
+	}
 
 	if *openingsOut != "" {
 		if err := writeOpenings(*openingsOut, *rounds, *seed); err != nil {
