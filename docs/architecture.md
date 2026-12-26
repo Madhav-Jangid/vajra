@@ -42,9 +42,9 @@ Dependencies point one way: `uci` and `book` use `engine`, `engine` uses `chess`
 
 ## Board and move generation (`internal/chess`)
 
-The position is twelve bitboards, one per piece type and colour, with `a1 = 0` and `h8 = 63`. A `Position` also carries the side to move, castling rights, the en passant square and the move clocks.
+The position is twelve bitboards, one per piece type and colour, with `a1 = 0` and `h8 = 63`. The board also keeps a 64-square piece array, the occupied squares of each side and the piece part of the Zobrist hash. `SetPiece` and `ClearSquare` keep them all in step, so the board must only be changed through those two methods. A `Position` also carries the side to move, castling rights, the en passant square and the move clocks.
 
-- **Attacks.** Knight, king and pawn attacks come from precomputed tables. Sliding pieces use precomputed rays and a bit scan to find the first blocker. `IsSquareAttacked` combines these and never walks the board square by square.
+- **Attacks.** Knight, king and pawn attacks come from precomputed tables. Sliding pieces use magic bitboards: one multiplication and one table lookup per piece. `IsSquareAttacked` combines these and never walks the board square by square.
 - **Move generation.** Moves are generated per piece in pseudo-legal form into a reusable buffer, then filtered for legality.
 - **Legality without make/unmake.** `AllLegalMoves` finds pinned pieces once. When the side to move is not in check, moves by pieces that are neither pinned nor the king need no test, except en passant, which is always verified. Everything else is checked by making the move and testing the king.
 - **Make and unmake.** `MakeMove` returns an `Undo` record with the captured piece, castling rights, en passant square and clocks. `UnmakeMove` restores a position exactly. The colour of a castling rook or an en passant pawn is taken from the moved piece, so unmaking a move for the side that is not to move is also safe.
@@ -84,7 +84,7 @@ Threads use Lazy SMP. Each helper thread runs its own iterative deepening on a p
 
 ### Stopping a search
 
-`RequestStop` sets an atomic flag that every node checks, so a search ends within microseconds and returns the best move found so far. The UCI `stop` command, a time limit and a node limit all end the search this way.
+`RequestStop` sets an atomic flag that every node checks, so a search ends within microseconds and returns the best move found so far. The clock is read once every 1,024 nodes. The UCI `stop` command, a time limit and a node limit all end the search this way.
 
 ## Evaluation (`internal/engine`)
 

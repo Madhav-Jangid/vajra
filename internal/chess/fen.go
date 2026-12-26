@@ -109,39 +109,6 @@ func ParseFEN(fen string) (Position, error) {
 		EnPassant: enPassant, HalfmoveClock: halfmoveClock, FullmoveNumber: fullmoveNumber}, nil
 }
 
-func (b *PieceBoards) SetPiece(piece PieceType, square int) {
-	if square < 0 || square >= 64 {
-		return
-	}
-	mask := Bitboard(1) << square
-	switch piece {
-	case WhiteKing:
-		b.WhiteKing |= mask
-	case BlackKing:
-		b.BlackKing |= mask
-	case WhiteQueen:
-		b.WhiteQueens |= mask
-	case BlackQueen:
-		b.BlackQueens |= mask
-	case WhiteRook:
-		b.WhiteRooks |= mask
-	case BlackRook:
-		b.BlackRooks |= mask
-	case WhiteBishop:
-		b.WhiteBishops |= mask
-	case BlackBishop:
-		b.BlackBishops |= mask
-	case WhiteKnight:
-		b.WhiteKnights |= mask
-	case BlackKnight:
-		b.BlackKnights |= mask
-	case WhitePawn:
-		b.WhitePawns |= mask
-	case BlackPawn:
-		b.BlackPawns |= mask
-	}
-}
-
 var StartingFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
 func SetUpInitialPosition() error {

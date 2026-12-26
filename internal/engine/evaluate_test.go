@@ -593,17 +593,17 @@ func TestMobilityTables(t *testing.T) {
 	}
 
 	// Rook on an empty board always sees 14 squares.
-	if got := bits.OnesCount64(slideAttacks(27, 0, rookDirs)); got != 14 {
+	if got := bits.OnesCount64(rookAttacks(27, 0)); got != 14 {
 		t.Fatalf("empty-board rook sees %d squares, want 14", got)
 	}
 
 	// Bishop on d4 of an empty board sees 13.
-	if got := bits.OnesCount64(slideAttacks(27, 0, bishopDirs)); got != 13 {
+	if got := bits.OnesCount64(bishopAttacks(27, 0)); got != 13 {
 		t.Fatalf("empty-board bishop sees %d squares, want 13", got)
 	}
 
 	// A blocker on d6 is included but nothing beyond it.
-	blocked := slideAttacks(27, uint64(1)<<43, rookDirs)
+	blocked := rookAttacks(27, uint64(1)<<43)
 	if blocked&(uint64(1)<<43) == 0 || blocked&(uint64(1)<<51) != 0 {
 		t.Fatal("slider must include the first blocker and stop there")
 	}

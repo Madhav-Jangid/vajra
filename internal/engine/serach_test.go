@@ -1756,47 +1756,12 @@ func TestSquareName(t *testing.T) {
 	}
 }
 
-func bit(square int) chess.Bitboard {
-	return chess.Bitboard(1) << uint(square)
-}
-
 func setPiece(
 	p *chess.Position,
 	piece chess.PieceType,
 	square int,
 ) {
-	b := bit(square)
-
-	switch piece {
-	case chess.WhiteKing:
-		p.Board.WhiteKing |= b
-	case chess.WhiteQueen:
-		p.Board.WhiteQueens |= b
-	case chess.WhiteRook:
-		p.Board.WhiteRooks |= b
-	case chess.WhiteBishop:
-		p.Board.WhiteBishops |= b
-	case chess.WhiteKnight:
-		p.Board.WhiteKnights |= b
-	case chess.WhitePawn:
-		p.Board.WhitePawns |= b
-
-	case chess.BlackKing:
-		p.Board.BlackKing |= b
-	case chess.BlackQueen:
-		p.Board.BlackQueens |= b
-	case chess.BlackRook:
-		p.Board.BlackRooks |= b
-	case chess.BlackBishop:
-		p.Board.BlackBishops |= b
-	case chess.BlackKnight:
-		p.Board.BlackKnights |= b
-	case chess.BlackPawn:
-		p.Board.BlackPawns |= b
-
-	default:
-		panic("unsupported piece type")
-	}
+	p.Board.SetPiece(piece, square)
 }
 
 func newPosition(

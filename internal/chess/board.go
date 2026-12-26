@@ -16,25 +16,21 @@ type PieceBoards struct {
 	BlackRooks   Bitboard
 	BlackQueens  Bitboard
 	BlackKing    Bitboard
+
+	// Kept in step by SetPiece and ClearSquare. Always change the board through
+	// those two methods.
+	squares [64]PieceType
+	sides   [2]Bitboard
+	key     uint64
 }
 
-func (p *PieceBoards) Occupied() Bitboard {
-	return p.WhitePawns |
-		p.WhiteKnights |
-		p.WhiteBishops |
-		p.WhiteRooks |
-		p.WhiteQueens |
-		p.WhiteKing |
-		p.BlackPawns |
-		p.BlackKnights |
-		p.BlackBishops |
-		p.BlackRooks |
-		p.BlackQueens |
-		p.BlackKing
-}
+func (b *PieceBoards) Occupied() Bitboard { return b.sides[Black] | b.sides[White] }
 
-type PieceType int
-type Color int
+// TypeAt returns the piece on a square from 0 to 63.
+func (b *PieceBoards) TypeAt(square int) PieceType { return b.squares[square&63] }
+
+type PieceType uint8
+type Color uint8
 
 const (
 	Empty PieceType = iota
@@ -79,60 +75,70 @@ var PieceTypeMap = map[string]PieceType{
 	"p": BlackPawn,
 }
 
+func (b *PieceBoards) bitboard(piece PieceType) *Bitboard {
+	switch piece {
+	case WhiteKing:
+		return &b.WhiteKing
+	case BlackKing:
+		return &b.BlackKing
+	case WhiteQueen:
+		return &b.WhiteQueens
+	case BlackQueen:
+		return &b.BlackQueens
+	case WhiteRook:
+		return &b.WhiteRooks
+	case BlackRook:
+		return &b.BlackRooks
+	case WhiteKnight:
+		return &b.WhiteKnights
+	case BlackKnight:
+		return &b.BlackKnights
+	case WhiteBishop:
+		return &b.WhiteBishops
+	case BlackBishop:
+		return &b.BlackBishops
+	case WhitePawn:
+		return &b.WhitePawns
+	case BlackPawn:
+		return &b.BlackPawns
+	}
+
+	return nil
+}
+
+// ClearSquare removes whatever stands on a square.
 func (b *PieceBoards) ClearSquare(square int) {
-	if square < 0 || square >= 64 {
+	if square < 0 || square >= 64 || b.squares[square] == Empty {
 		return
 	}
 
-	mask := ^(Bitboard(1) << square)
+	b.toggle(b.squares[square], square)
+	b.squares[square] = Empty
+}
 
-	b.WhitePawns &= mask
-	b.WhiteKnights &= mask
-	b.WhiteBishops &= mask
-	b.WhiteRooks &= mask
-	b.WhiteQueens &= mask
-	b.WhiteKing &= mask
+// SetPiece puts a piece on a square, replacing anything already there.
+func (b *PieceBoards) SetPiece(piece PieceType, square int) {
+	if square < 0 || square >= 64 || piece == Empty || piece > BlackPawn {
+		return
+	}
 
-	b.BlackPawns &= mask
-	b.BlackKnights &= mask
-	b.BlackBishops &= mask
-	b.BlackRooks &= mask
-	b.BlackQueens &= mask
-	b.BlackKing &= mask
+	b.ClearSquare(square)
+	b.toggle(piece, square)
+	b.squares[square] = piece
+}
+
+func (b *PieceBoards) toggle(piece PieceType, square int) {
+	mask := Bitboard(1) << uint(square)
+
+	*b.bitboard(piece) ^= mask
+	b.sides[piece&1] ^= mask
+	b.key ^= zobristPiece[piece][square]
 }
 
 var pieceFaces = [13]string{".", "K", "k", "Q", "q", "R", "r", "N", "n", "B", "b", "P", "p"}
 
 func (b *PieceBoards) PieceAt(square int) Piece {
-	mask := Bitboard(1) << square
-	pieceType := Empty
-
-	switch {
-	case b.WhiteKing&mask != 0:
-		pieceType = WhiteKing
-	case b.BlackKing&mask != 0:
-		pieceType = BlackKing
-	case b.WhiteQueens&mask != 0:
-		pieceType = WhiteQueen
-	case b.BlackQueens&mask != 0:
-		pieceType = BlackQueen
-	case b.WhiteKnights&mask != 0:
-		pieceType = WhiteKnight
-	case b.BlackKnights&mask != 0:
-		pieceType = BlackKnight
-	case b.WhiteBishops&mask != 0:
-		pieceType = WhiteBishop
-	case b.BlackBishops&mask != 0:
-		pieceType = BlackBishop
-	case b.WhiteRooks&mask != 0:
-		pieceType = WhiteRook
-	case b.BlackRooks&mask != 0:
-		pieceType = BlackRook
-	case b.WhitePawns&mask != 0:
-		pieceType = WhitePawn
-	case b.BlackPawns&mask != 0:
-		pieceType = BlackPawn
-	}
+	pieceType := b.squares[square]
 
 	return Piece{
 		Face:  pieceFaces[pieceType],
@@ -141,28 +147,10 @@ func (b *PieceBoards) PieceAt(square int) Piece {
 	}
 }
 
-func (b *PieceBoards) Side(color Color) Bitboard {
-	if color == White {
-		return b.WhitePawns | b.WhiteKnights | b.WhiteBishops | b.WhiteRooks | b.WhiteQueens | b.WhiteKing
-	}
+func (b *PieceBoards) Side(color Color) Bitboard { return b.sides[color&1] }
 
-	return b.BlackPawns | b.BlackKnights | b.BlackBishops | b.BlackRooks | b.BlackQueens | b.BlackKing
-}
-
-func GetColor(pieceType PieceType) Color {
-	switch pieceType {
-	case WhiteKing,
-		WhiteQueen,
-		WhiteRook,
-		WhiteKnight,
-		WhiteBishop,
-		WhitePawn:
-		return White
-
-	default:
-		return Black
-	}
-}
+// GetColor relies on white pieces having odd numbers. Empty counts as Black.
+func GetColor(pieceType PieceType) Color { return Color(pieceType & 1) }
 
 func (b *PieceBoards) IsSquareOccupied(square int) bool {
 	if square < 0 || square >= 64 {
@@ -182,33 +170,33 @@ func (b *PieceBoards) IsSquareAttacked(square int, by Color) bool {
 		return pawnAttackers[White][square]&b.WhitePawns != 0 ||
 			knightAttacks[square]&b.WhiteKnights != 0 ||
 			kingAttacks[square]&b.WhiteKing != 0 ||
-			bishopAttacks(square, occ)&(b.WhiteBishops|b.WhiteQueens) != 0 ||
-			rookAttacks(square, occ)&(b.WhiteRooks|b.WhiteQueens) != 0
+			BishopAttacks(square, occ)&(b.WhiteBishops|b.WhiteQueens) != 0 ||
+			RookAttacks(square, occ)&(b.WhiteRooks|b.WhiteQueens) != 0
 	}
 
 	return pawnAttackers[Black][square]&b.BlackPawns != 0 ||
 		knightAttacks[square]&b.BlackKnights != 0 ||
 		kingAttacks[square]&b.BlackKing != 0 ||
-		bishopAttacks(square, occ)&(b.BlackBishops|b.BlackQueens) != 0 ||
-		rookAttacks(square, occ)&(b.BlackRooks|b.BlackQueens) != 0
+		BishopAttacks(square, occ)&(b.BlackBishops|b.BlackQueens) != 0 ||
+		RookAttacks(square, occ)&(b.BlackRooks|b.BlackQueens) != 0
 }
 
 func (b *PieceBoards) ApplyMove(move Move) {
 	from := move.From
 	to := move.To
 
-	piece := b.PieceAt(from)
-	target := b.PieceAt(to)
+	piece := b.squares[from]
+	target := b.squares[to]
 
-	if piece.Type == Empty {
+	if piece == Empty {
 		return
 	}
 
-	white := piece.Color == White
-	isPawn := piece.Type == WhitePawn || piece.Type == BlackPawn
-	isKing := piece.Type == WhiteKing || piece.Type == BlackKing
+	white := GetColor(piece) == White
+	isPawn := isPawn(piece)
+	isKing := piece == WhiteKing || piece == BlackKing
 
-	if isPawn && move.Flags&EnPassant != 0 && target.Type == Empty {
+	if isPawn && move.Flags&EnPassant != 0 && target == Empty {
 		if white {
 			b.ClearSquare(to - 8)
 		} else {
@@ -217,9 +205,8 @@ func (b *PieceBoards) ApplyMove(move Move) {
 	}
 
 	b.ClearSquare(from)
-	b.ClearSquare(to)
 
-	placed := piece.Type
+	placed := piece
 
 	if isPawn && (to/8 == 7 || to/8 == 0) {
 		switch {

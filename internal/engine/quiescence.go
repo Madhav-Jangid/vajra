@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"sync/atomic"
 	"time"
 
 	"vajra/internal/chess"
@@ -14,14 +13,38 @@ func quiescence(
 	beta int,
 	deadline time.Time,
 ) (int, bool) {
+	state := &SearchState{}
+	defer state.flushNodes()
 
-	if expired(deadline) {
+	return qsearch(p, ply, alpha, beta, deadline, state)
+}
+
+func qsearch(
+	p *chess.Position,
+	ply int,
+	alpha int,
+	beta int,
+	deadline time.Time,
+	state *SearchState,
+) (int, bool) {
+
+	if state.expired(deadline) {
 		return 0, false
 	}
 
-	atomic.AddUint64(&Nodes, 1)
+	state.countNode()
 
-	moves := allMoves(p)
+	standPat := evalSide(p)
+
+	// Good enough already. Mate and stalemate are the only exceptions.
+	if standPat >= beta && p.CanMove() {
+		return beta, true
+	}
+
+	base := len(state.arena)
+	defer func() { state.arena = state.arena[:base] }()
+
+	moves := state.legalMoves(p)
 
 	if len(moves) == 0 {
 		if p.InCheck(p.SideToMove) {
@@ -31,18 +54,12 @@ func quiescence(
 		return 0, true
 	}
 
-	standPat := evalSide(p)
-
-	if standPat >= beta {
-		return beta, true
-	}
-
 	if standPat > alpha {
 		alpha = standPat
 	}
 
 	if UseMoveOrdering {
-		orderMoves(moves)
+		orderCaptures(moves, state.scratch[:0])
 	}
 
 	for _, move := range moves {
@@ -59,18 +76,15 @@ func quiescence(
 			}
 		}
 
-		if expired(deadline) {
-			return 0, false
-		}
-
 		undo := p.MakeMove(move)
 
-		score, completed := quiescence(
+		score, completed := qsearch(
 			p,
 			ply+1,
 			-beta,
 			-alpha,
 			deadline,
+			state,
 		)
 
 		p.UnmakeMove(move, undo)
@@ -92,6 +106,7 @@ func quiescence(
 
 	return alpha, true
 }
+
 func isQuiescenceMove(move chess.Move) bool {
 	if move.Flags&chess.Capture != 0 {
 		return true

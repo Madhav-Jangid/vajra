@@ -33,6 +33,48 @@ type SearchState struct {
 	killers KillerTable
 	history HistoryTable
 	path    *[]uint64
+
+	arena   []chess.Move // legal moves of every node on the current line
+	scratch [256]scoredMove
+	pending uint64 // nodes not yet added to Nodes
+	ticks   uint32
+}
+
+// checkInterval is how many nodes pass between looks at the clock.
+const checkInterval = 1024
+
+// legalMoves appends the legal moves to the arena. The caller must cut the
+// arena back to its old length when it is done with them.
+func (s *SearchState) legalMoves(p *chess.Position) []chess.Move {
+	base := len(s.arena)
+	s.arena = p.AppendAllLegalMoves(s.arena)
+
+	return s.arena[base:]
+}
+
+func (s *SearchState) countNode() {
+	s.pending++
+
+	if s.pending >= checkInterval || NodeLimit > 0 {
+		s.flushNodes()
+	}
+}
+
+func (s *SearchState) flushNodes() {
+	atomic.AddUint64(&Nodes, s.pending)
+	s.pending = 0
+}
+
+// expired is the cheap form of the package function for use in every node.
+// A stop request and a node limit act at once, the clock every checkInterval nodes.
+func (s *SearchState) expired(deadline time.Time) bool {
+	s.ticks++
+
+	if s.ticks%checkInterval == 1 || NodeLimit > 0 {
+		return expired(deadline)
+	}
+
+	return stopRequested.Load() || helpersStop.Load()
 }
 
 func (s *SearchState) pathRef() *[]uint64 {
@@ -161,6 +203,8 @@ func searchRootWindow(
 	state *SearchState,
 ) (move chess.Move, found bool, completed bool, score int) {
 
+	defer state.flushNodes()
+
 	moves := allMoves(p)
 
 	if len(moves) == 0 {
@@ -277,6 +321,8 @@ func negamax(
 	deadline time.Time,
 	state *SearchState,
 ) (int, bool) {
+	defer state.flushNodes()
+
 	return negamaxSearch(p, depth, ply, alpha, beta, deadline, state, true)
 }
 
@@ -291,9 +337,9 @@ func negamaxSearch(
 	allowNull bool,
 ) (int, bool) {
 
-	atomic.AddUint64(&Nodes, 1)
+	state.countNode()
 
-	if expired(deadline) {
+	if state.expired(deadline) {
 		return 0, false
 	}
 
@@ -313,7 +359,12 @@ func negamaxSearch(
 	}
 
 	*path = append(*path, hash)
-	defer func() { *path = (*path)[:len(*path)-1] }()
+	base := len(state.arena)
+
+	defer func() {
+		*path = (*path)[:len(*path)-1]
+		state.arena = state.arena[:base]
+	}()
 
 	originalAlpha := alpha
 
@@ -337,21 +388,25 @@ func negamaxSearch(
 	}
 
 	if depth <= 0 {
-		return quiescence(p, ply, alpha, beta, deadline)
+		return qsearch(p, ply, alpha, beta, deadline, state)
 	}
 
-	moves := allMoves(p)
+	inCheck := p.InCheck(p.SideToMove)
+
+	moves := state.legalMoves(p)
 	if len(moves) == 0 {
-		if p.InCheck(p.SideToMove) {
+		if inCheck {
 			return -MateScore + ply, true
 		}
 		return 0, true
 	}
 
-	inCheck := p.InCheck(p.SideToMove)
+	staticEval := 0
+	if UseLMR && !inCheck {
+		staticEval = evalSide(p)
+	}
 
 	if UseLMR && !inCheck && depth <= 3 && absInt(beta) < MateScore-1000 && nonPawnPieceCount(p, p.SideToMove) > 0 {
-		staticEval := evalSide(p)
 		if staticEval-120*depth >= beta {
 			return staticEval - 120*depth, true
 		}
@@ -359,7 +414,7 @@ func negamaxSearch(
 
 	if UseLMR && allowNull && depth >= 3 && !inCheck &&
 		nonPawnPieceCount(p, p.SideToMove) >= 2 && beta < MateScore-1000 && alpha > -MateScore+1000 &&
-		evalSide(p) >= beta {
+		staticEval >= beta {
 		r := 2
 		if depth >= 6 {
 			r = 3

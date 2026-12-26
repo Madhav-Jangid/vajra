@@ -61,19 +61,29 @@ func searchMove(
 	}
 
 	undo := p.MakeMove(move)
-	defer p.UnmakeMove(move, undo)
 
 	if reduce > 0 && p.InCheck(p.SideToMove) {
 		reduce = 0
 	}
 
-	search := func(d, a, b int) (int, bool) {
-		s, ok := negamax(p, d, ply, -b, -a, deadline, state)
-		return -s, ok
-	}
+	score, ok := searchChild(p, depth, ply, alpha, beta, reduce, index == 0, deadline, state)
 
-	if index == 0 || (!UsePVS && reduce == 0) {
-		return search(depth, alpha, beta)
+	p.UnmakeMove(move, undo)
+
+	return score, ok
+}
+
+// searchChild searches the position after a move, from the mover's point of view.
+func searchChild(
+	p *chess.Position,
+	depth, ply, alpha, beta, reduce int,
+	first bool,
+	deadline time.Time,
+	state *SearchState,
+) (int, bool) {
+	if first || (!UsePVS && reduce == 0) {
+		s, ok := negamaxSearch(p, depth, ply, -beta, -alpha, deadline, state, true)
+		return -s, ok
 	}
 
 	probeBeta := alpha + 1
@@ -81,21 +91,15 @@ func searchMove(
 		probeBeta = beta
 	}
 
-	score, ok := search(depth-reduce, alpha, probeBeta)
-	if !ok {
-		return 0, false
+	s, ok := negamaxSearch(p, depth-reduce, ply, -probeBeta, -alpha, deadline, state, true)
+
+	if ok && reduce > 0 && -s > alpha {
+		s, ok = negamaxSearch(p, depth, ply, -probeBeta, -alpha, deadline, state, true)
 	}
 
-	if reduce > 0 && score > alpha {
-		score, ok = search(depth, alpha, probeBeta)
-		if !ok {
-			return 0, false
-		}
+	if ok && probeBeta < beta && -s > alpha && -s < beta {
+		s, ok = negamaxSearch(p, depth, ply, -beta, -alpha, deadline, state, true)
 	}
 
-	if probeBeta < beta && score > alpha && score < beta {
-		return search(depth, alpha, beta)
-	}
-
-	return score, true
+	return -s, ok
 }

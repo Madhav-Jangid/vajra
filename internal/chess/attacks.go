@@ -69,6 +69,8 @@ func init() {
 			}
 		}
 	}
+
+	initMagics()
 }
 
 func rayAttacks(sq int, occ Bitboard, dir int) Bitboard {
@@ -90,10 +92,10 @@ func rayAttacks(sq int, occ Bitboard, dir int) Bitboard {
 	return attacks ^ rays[dir][first]
 }
 
-func bishopAttacks(sq int, occ Bitboard) Bitboard {
+func bishopRayAttacks(sq int, occ Bitboard) Bitboard {
 	return rayAttacks(sq, occ, dirNE) | rayAttacks(sq, occ, dirSE) | rayAttacks(sq, occ, dirSW) | rayAttacks(sq, occ, dirNW)
 }
 
-func rookAttacks(sq int, occ Bitboard) Bitboard {
+func rookRayAttacks(sq int, occ Bitboard) Bitboard {
 	return rayAttacks(sq, occ, dirN) | rayAttacks(sq, occ, dirE) | rayAttacks(sq, occ, dirS) | rayAttacks(sq, occ, dirW)
 }

@@ -72,6 +72,15 @@ During development a profile showed most of the search time spent in a map looku
 
 The searched node counts were identical before and after that step, which shows the speed-up changed nothing about how the engine plays.
 
+A second pass added a piece array, an incremental hash, magic bitboards, a reused move list and an early exit in the quiescence search. Measured on 2026-12-27 on an AMD Ryzen 5 5600H (Windows 11, Go 1.27.5) with `vajra bench`, so these figures are not comparable with the tables above:
+
+| | Before | After |
+| --- | --- | --- |
+| Search speed | about 460,000 nodes per second | 1,200,000 to 1,400,000 nodes per second |
+| Bench signature | 6,186,314 | 6,186,314 |
+
+A `GOAMD64=v3` build was no faster than the default one.
+
 ## Multi-threaded search
 
 Each row searches three positions (start, Kiwipete and an Italian game middlegame) for 5 seconds each and reports the reported speed (nodes from all threads) and the depth reached.

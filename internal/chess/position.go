@@ -37,64 +37,39 @@ func (p *Position) pinnedPieces(color Color, kingSq int) Bitboard {
 	}
 
 	b := &p.Board
-	var ownOcc, enemyRQ, enemyBQ Bitboard
-	if color == White {
-		ownOcc = b.WhitePawns | b.WhiteKnights | b.WhiteBishops | b.WhiteRooks | b.WhiteQueens | b.WhiteKing
-		enemyRQ = b.BlackRooks | b.BlackQueens
-		enemyBQ = b.BlackBishops | b.BlackQueens
-	} else {
-		ownOcc = b.BlackPawns | b.BlackKnights | b.BlackBishops | b.BlackRooks | b.BlackQueens | b.BlackKing
-		enemyRQ = b.WhiteRooks | b.WhiteQueens
-		enemyBQ = b.WhiteBishops | b.WhiteQueens
+	enemyRQ, enemyBQ := b.BlackRooks|b.BlackQueens, b.BlackBishops|b.BlackQueens
+
+	if color == Black {
+		enemyRQ, enemyBQ = b.WhiteRooks|b.WhiteQueens, b.WhiteBishops|b.WhiteQueens
 	}
 
 	occ := b.Occupied()
-	kr, kf := kingSq/8, kingSq%8
-	var pinned Bitboard
+	pinned := Bitboard(0)
 
-	scan := func(dirs Directions, sliders Bitboard) {
-		if sliders == 0 {
-			return
-		}
-		for _, d := range dirs {
-			r, f := kr+d[0], kf+d[1]
-			var blocker Bitboard
-			for r >= 0 && r < 8 && f >= 0 && f < 8 {
-				bit := Bitboard(1) << uint(r*8+f)
-				if occ&bit != 0 {
-					if blocker == 0 {
-						if ownOcc&bit == 0 {
-							break
-						}
-						blocker = bit
-					} else {
-						if sliders&bit != 0 {
-							pinned |= blocker
-						}
-						break
-					}
-				}
-				r += d[0]
-				f += d[1]
-			}
+	// Sliders that would attack the king on an empty board pin a piece when it
+	// is the only one in between.
+	snipers := RookAttacks(kingSq, 0)&enemyRQ | BishopAttacks(kingSq, 0)&enemyBQ
+
+	for ; snipers != 0; snipers &= snipers - 1 {
+		blockers := between[kingSq][bits.TrailingZeros64(uint64(snipers))] & occ
+
+		if blockers != 0 && blockers&(blockers-1) == 0 {
+			pinned |= blockers & b.Side(color)
 		}
 	}
 
-	scan(rookDirections, enemyRQ)
-	scan(bishopDirections, enemyBQ)
 	return pinned
 }
 
 func (p *Position) AllLegalMoves() Moves {
+	return p.AppendAllLegalMoves(make(Moves, 0, 48))
+}
+
+// AppendAllLegalMoves adds every legal move to dst, so a caller can reuse memory.
+func (p *Position) AppendAllLegalMoves(moves Moves) Moves {
 	b := &p.Board
 	side := p.SideToMove
-
-	var ownOcc Bitboard
-	if side == White {
-		ownOcc = b.WhitePawns | b.WhiteKnights | b.WhiteBishops | b.WhiteRooks | b.WhiteQueens | b.WhiteKing
-	} else {
-		ownOcc = b.BlackPawns | b.BlackKnights | b.BlackBishops | b.BlackRooks | b.BlackQueens | b.BlackKing
-	}
+	ownOcc := b.Side(side)
 
 	kingSq := p.kingSquare(side)
 	inCheck := kingSq >= 0 && b.IsSquareAttacked(kingSq, opponent(side))
@@ -103,24 +78,55 @@ func (p *Position) AllLegalMoves() Moves {
 		pinned = p.pinnedPieces(side, kingSq)
 	}
 
-	moves := make(Moves, 0, 48)
-	var buf [64]Move
 	for bb := uint64(ownOcc); bb != 0; bb &= bb - 1 {
 		sq := bits.TrailingZeros64(bb)
+		start := len(moves)
+		moves = p.appendMoves(moves, sq)
+
 		needCheck := inCheck || sq == kingSq || (pinned&(Bitboard(1)<<uint(sq))) != 0
-		for _, move := range p.appendMoves(buf[:0], sq) {
-			if !needCheck && move.Flags&EnPassant == 0 {
-				moves = append(moves, move)
-				continue
-			}
-			undo := p.MakeMove(move)
-			if !p.InCheck(side) {
-				moves = append(moves, move)
-			}
-			p.UnmakeMove(move, undo)
+		if !needCheck && (p.EnPassant < 0 || !isPawn(b.squares[sq])) {
+			continue
 		}
+
+		// Test the doubtful moves and close the gaps left by illegal ones.
+		kept := moves[:start]
+		for _, move := range moves[start:] {
+			if needCheck || move.Flags&EnPassant != 0 {
+				undo := p.MakeMove(move)
+				legal := !p.InCheck(side)
+				p.UnmakeMove(move, undo)
+
+				if !legal {
+					continue
+				}
+			}
+			kept = append(kept, move)
+		}
+		moves = kept
 	}
 	return moves
+}
+
+// CanMove reports whether the side to move has a legal move. It stops at the
+// first one, so it is much cheaper than listing them all.
+func (p *Position) CanMove() bool {
+	side := p.SideToMove
+
+	var buf [32]Move
+
+	for bb := uint64(p.Board.Side(side)); bb != 0; bb &= bb - 1 {
+		for _, move := range p.appendMoves(buf[:0], bits.TrailingZeros64(bb)) {
+			undo := p.MakeMove(move)
+			legal := !p.InCheck(side)
+			p.UnmakeMove(move, undo)
+
+			if legal {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func (p *Position) PlayMove(from, to int, promo PieceType) bool {

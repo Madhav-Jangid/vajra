@@ -157,12 +157,6 @@ func taper(mg, eg, phase int) int {
 	return (mg*phase + eg*(maxPhase-phase)) / maxPhase
 }
 
-func forEachSquare(bb chess.Bitboard, f func(sq int)) {
-	for b := uint64(bb); b != 0; b &= b - 1 {
-		f(bits.TrailingZeros64(b))
-	}
-}
-
 func relRank(sq int, color chess.Color) int {
 	if color == chess.White {
 		return sq / 8
@@ -180,32 +174,28 @@ func evalColor(
 
 	var e EvalBreakdown
 
-	count := func(bb chess.Bitboard, value int, piece chess.PieceType) {
-		forEachSquare(bb, func(sq int) {
-			e.Material += value
-			e.PieceSquare += pieceSquareBonus(piece, color, sq)
-		})
-	}
-
-	pawnType, knightType, bishopType, rookType, queenType := chess.WhitePawn, chess.WhiteKnight, chess.WhiteBishop, chess.WhiteRook, chess.WhiteQueen
+	flip := 0
 	if color == chess.Black {
-		pawnType, knightType, bishopType, rookType, queenType = chess.BlackPawn, chess.BlackKnight, chess.BlackBishop, chess.BlackRook, chess.BlackQueen
+		flip = 56
 	}
 
-	count(pawns, PawnValue, pawnType)
-	count(knights, KnightValue, knightType)
-	count(bishops, BishopValue, bishopType)
-	count(rooks, RookValue, rookType)
-	count(queens, QueenValue, queenType)
-
-	forEachSquare(king, func(sq int) {
-		psq := sq
-		if color == chess.Black {
-			psq = flipSquare(sq)
+	count := func(bb chess.Bitboard, value int, table *[64]int) {
+		for b := uint64(bb); b != 0; b &= b - 1 {
+			e.Material += value
+			e.PieceSquare += table[bits.TrailingZeros64(b)^flip]
 		}
+	}
 
-		e.PieceSquare += taper(kingMGPST[psq], kingEGPST[psq], phase)
-	})
+	count(pawns, PawnValue, &pawnPST)
+	count(knights, KnightValue, &knightPST)
+	count(bishops, BishopValue, &bishopPST)
+	count(rooks, RookValue, &rookPST)
+	count(queens, QueenValue, &queenPST)
+
+	ksq := kingSquareOf(king)
+	if ksq >= 0 {
+		e.PieceSquare += taper(kingMGPST[ksq^flip], kingEGPST[ksq^flip], phase)
+	}
 
 	own, enemy := uint64(pawns), uint64(enemyPawns)
 
@@ -220,7 +210,8 @@ func evalColor(
 		}
 	}
 
-	forEachSquare(pawns, func(sq int) {
+	for b := own; b != 0; b &= b - 1 {
+		sq := bits.TrailingZeros64(b)
 		file, rank := sq%8, sq/8
 
 		var ahead uint64
@@ -238,13 +229,14 @@ func evalColor(
 			r := relRank(sq, color)
 			e.PassedPawns += taper(passedMG[r], passedEG[r], phase)
 		}
-	})
+	}
 
 	if bits.OnesCount64(uint64(bishops)) >= 2 {
 		e.Pieces += bishopPairBonus
 	}
 
-	forEachSquare(rooks, func(sq int) {
+	for b := uint64(rooks); b != 0; b &= b - 1 {
+		sq := bits.TrailingZeros64(b)
 		mask := fileMask(sq % 8)
 
 		switch {
@@ -257,16 +249,17 @@ func evalColor(
 		if relRank(sq, color) == 6 {
 			e.Pieces += taper(15, 25, phase)
 		}
-	})
+	}
 
 	ownOcc := uint64(pawns | knights | bishops | rooks | queens | king)
 	e.Mobility, e.Threats = mobilityScore(knights, bishops, rooks, queens, ownOcc, occ, enemyPawnAttacks, uint64(enemyPawns), phase)
-	forEachSquare(king, func(ksq int) {
+
+	if ksq >= 0 {
 		kr := relRank(ksq, color)
 
 		if kr > 1 {
 			e.KingSafety -= taper(exposedKingPenalty*(kr-1), 0, phase)
-			return
+			return e
 		}
 
 		shield := 0
@@ -287,7 +280,7 @@ func evalColor(
 		}
 
 		e.KingSafety += taper(shield, 0, phase)
-	})
+	}
 
 	return e
 }

@@ -115,13 +115,13 @@ func (p *Position) stepMoves(dst Moves, square int, piece Piece, dirs Directions
 		}
 
 		to := r*8 + f
-		target := p.Board.PieceAt(to)
+		target := p.Board.squares[to]
 
 		switch {
-		case target.Type == Empty:
+		case target == Empty:
 			dst = append(dst, Move{From: square, To: to, Piece: piece.Type, Flags: Quiet})
-		case target.Color != piece.Color:
-			dst = append(dst, Move{From: square, To: to, Piece: piece.Type, Captured: target.Type, Flags: Capture})
+		case GetColor(target) != piece.Color:
+			dst = append(dst, Move{From: square, To: to, Piece: piece.Type, Captured: target, Flags: Capture})
 		}
 	}
 
@@ -136,11 +136,11 @@ func (p *Position) slideMoves(dst Moves, square int, piece Piece, dirs Direction
 
 		for r >= 0 && r < 8 && f >= 0 && f < 8 {
 			to := r*8 + f
-			target := p.Board.PieceAt(to)
+			target := p.Board.squares[to]
 
-			if target.Type != Empty {
-				if target.Color != piece.Color {
-					dst = append(dst, Move{From: square, To: to, Piece: piece.Type, Captured: target.Type, Flags: Capture})
+			if target != Empty {
+				if GetColor(target) != piece.Color {
+					dst = append(dst, Move{From: square, To: to, Piece: piece.Type, Captured: target, Flags: Capture})
 				}
 
 				break
@@ -174,7 +174,7 @@ func (p *Position) appendKingMoves(dst Moves, square int, color Color) Moves {
 	}
 
 	empty := func(sq int) bool { return !p.Board.IsSquareOccupied(sq) }
-	hasRook := func(sq int) bool { return p.Board.PieceAt(sq).Type == rook }
+	hasRook := func(sq int) bool { return p.Board.squares[sq] == rook }
 
 	if square == home && !p.Board.IsSquareAttacked(home, enemy) {
 		if p.CastlingRights&kingSide != 0 && hasRook(home+3) &&

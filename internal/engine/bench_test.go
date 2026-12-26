@@ -286,7 +286,8 @@ func TestSearchStatsReport(t *testing.T) {
 			t.Fatalf("%s: %d nodes at depth %d, over the guard of %d: pruning or ordering regressed", tc.name, s.nodes, depth, limit)
 		}
 
-		if s.nps() < 2000 {
+		// A search that fits in one clock tick reports no elapsed time at all.
+		if s.elapsed > 0 && s.nps() < 2000 {
 			t.Fatalf("%s: %.0f nodes/second is far below normal", tc.name, s.nps())
 		}
 

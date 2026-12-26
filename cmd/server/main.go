@@ -12,6 +12,8 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -228,6 +230,8 @@ func newGame() {
 
 	moveStack = nil
 	engineEval = nil
+
+	engine.TT.Clear()
 }
 
 // played records a move and the state needed to take it back.
@@ -235,6 +239,7 @@ type played struct {
 	move chess.Move
 	undo chess.Undo
 	san  string
+	hash uint64 // position before the move
 }
 
 type evalMsg struct {
@@ -399,8 +404,9 @@ func checkedKing() int {
 // This is used for both the human move and the engine move.
 func applyMove(move chess.Move) string {
 	san := chess.CurrentPosition.SAN(move)
+	hash := engine.HashPosition(&chess.CurrentPosition)
 	undo := chess.CurrentPosition.MakeMove(move)
-	moveStack = append(moveStack, played{move: move, undo: undo, san: san})
+	moveStack = append(moveStack, played{move: move, undo: undo, san: san, hash: hash})
 
 	event := moveEvent(move)
 
@@ -511,12 +517,26 @@ func handle(send func(outMsg), m inMsg) {
 	}
 }
 
+// gameHistory lists the positions already played, which the engine needs to
+// recognise repetitions.
+func gameHistory() []uint64 {
+	hashes := make([]uint64, len(moveStack))
+
+	for i, entry := range moveStack {
+		hashes[i] = entry.hash
+	}
+
+	return hashes
+}
+
 func engineReply(send func(outMsg)) {
 	if over || turn == humanColor {
 		return
 	}
 
 	fmt.Println("Engine thinking...")
+
+	engine.GameHistory = gameHistory()
 
 	var lastInfo engine.SearchInfo
 
@@ -645,13 +665,20 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	// Keep what the engine learned between moves, and use the physical cores.
+	engine.PreserveTT = true
+	engine.Threads = max(1, runtime.NumCPU()/2)
+
 	newGame()
 
 	http.HandleFunc("/ws", wsHandler)
 
 	log.Println("websocket server on ws://localhost:8080/ws")
 
-	log.Fatal(
-		http.ListenAndServe(":8080", nil),
-	)
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	log.Fatal(http.ListenAndServe(":"+port, nil))
 }

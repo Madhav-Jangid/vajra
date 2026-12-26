@@ -1,0 +1,196 @@
+package chess
+
+import "math/bits"
+
+// Sliding attacks are looked up with magic bitboards: the blockers on a piece's
+// lines are multiplied by a constant that maps every arrangement to a table slot.
+type magic struct {
+	table []Bitboard
+	mask  Bitboard
+	mul   uint64
+	shift uint8
+}
+
+var rookMagic, bishopMagic [64]magic
+
+// between holds the squares strictly between two squares on a shared line.
+var between [64][64]Bitboard
+
+const notEdgeFiles Bitboard = 0x7e7e7e7e7e7e7e7e
+const notEdgeRanks Bitboard = 0x00ffffffffffff00
+
+func initMagics() {
+	for sq := 0; sq < 64; sq++ {
+		// The last square of a ray never changes the attack set.
+		rook := (rays[dirN][sq]|rays[dirS][sq])&notEdgeRanks | (rays[dirE][sq]|rays[dirW][sq])&notEdgeFiles
+		bishop := (rays[dirNE][sq] | rays[dirSE][sq] | rays[dirSW][sq] | rays[dirNW][sq]) & notEdgeRanks & notEdgeFiles
+
+		rookMagic[sq] = newMagic(sq, rook, rookMagics[sq], rookRayAttacks)
+		bishopMagic[sq] = newMagic(sq, bishop, bishopMagics[sq], bishopRayAttacks)
+
+		for dir := range rays {
+			for bb := rays[dir][sq]; bb != 0; bb &= bb - 1 {
+				to := bits.TrailingZeros64(uint64(bb))
+				between[sq][to] = rays[dir][sq] &^ rays[dir][to] &^ (1 << uint(to))
+			}
+		}
+	}
+}
+
+func newMagic(sq int, mask Bitboard, mul uint64, attacks func(int, Bitboard) Bitboard) magic {
+	n := bits.OnesCount64(uint64(mask))
+	m := magic{table: make([]Bitboard, 1<<n), mask: mask, mul: mul, shift: uint8(64 - n)}
+
+	for occ := Bitboard(0); ; {
+		m.table[uint64(occ)*mul>>m.shift] = attacks(sq, occ)
+
+		occ = (occ - mask) & mask
+		if occ == 0 {
+			return m
+		}
+	}
+}
+
+func (m *magic) attacks(occ Bitboard) Bitboard {
+	return m.table[uint64(occ&m.mask)*m.mul>>(m.shift&63)]
+}
+
+// BishopAttacks returns the squares a bishop on sq attacks, given the occupied squares.
+func BishopAttacks(sq int, occ Bitboard) Bitboard { return bishopMagic[sq].attacks(occ) }
+
+// RookAttacks returns the squares a rook on sq attacks, given the occupied squares.
+func RookAttacks(sq int, occ Bitboard) Bitboard { return rookMagic[sq].attacks(occ) }
+
+var rookMagics = [64]uint64{
+	0x2280031120400080,
+	0x4440200040001000,
+	0x07000830c1002000,
+	0x0880100008010480,
+	0x3a00100408200200,
+	0x2400a00400100802,
+	0x210008820001001c,
+	0x0200004021008402,
+	0x0821800080400020,
+	0x0140400050002002,
+	0x2508801004200088,
+	0x0292001600402008,
+	0x0008808048004400,
+	0x0000800400800200,
+	0x0066002200080401,
+	0x2080800300304980,
+	0x0080014000406004,
+	0x203002c040002000,
+	0x4020004040100800,
+	0x01a4090010002100,
+	0x0400808004000800,
+	0x1002010100040008,
+	0x00cc040081100208,
+	0x048002000402419b,
+	0x8880004240002001,
+	0x4060002080400088,
+	0x40a1004100102002,
+	0x0080500300210008,
+	0x0030380280040080,
+	0x6002008200443028,
+	0x0000080400021001,
+	0x1044410200008044,
+	0xc080204000800088,
+	0x0001021042002080,
+	0x2100420082002010,
+	0x0800800800801000,
+	0x9200800800800400,
+	0x9002000802000410,
+	0x0180021004000801,
+	0x4400004082000104,
+	0x8440804001a18000,
+	0x0030002002414008,
+	0x2050002000828010,
+	0x0018001000210100,
+	0x0008001005010008,
+	0x0021000804010002,
+	0x0404021001c40008,
+	0x10b00100409a0004,
+	0x0000510080220200,
+	0xc000804000200180,
+	0x0602031080254200,
+	0x40b4100008008080,
+	0x0408080080240180,
+	0x0041000400082300,
+	0x2232100208010400,
+	0x0001000b40920100,
+	0x0680102245800101,
+	0x0011001020804001,
+	0x1440820010c1205a,
+	0x0190000420100901,
+	0x0001000210040801,
+	0x2485000802040001,
+	0x9000209802211004,
+	0x0080140046208102,
+}
+
+var bishopMagics = [64]uint64{
+	0x0041480080948100,
+	0x0011240800802000,
+	0x4198928408800400,
+	0x4224404084502400,
+	0x00820210c0109001,
+	0x040a024b20002005,
+	0x008a00c420080330,
+	0x0142060490880808,
+	0x002040421c942080,
+	0x4800a00801010024,
+	0x0000088808468010,
+	0x0301082080208c00,
+	0x000a020210004040,
+	0x0580011120100000,
+	0x0080010c41044000,
+	0x1004070128060a12,
+	0x8260018821210206,
+	0x001000048c0a8420,
+	0x152100100c460142,
+	0x0804000840400828,
+	0x5004000a02116040,
+	0x8001a00100a01010,
+	0x01008c0402380209,
+	0x9003000421115007,
+	0x8030510808421000,
+	0x004c200864090408,
+	0xa008040408002020,
+	0x0104040000401180,
+	0x2810088004002080,
+	0x4310860042221022,
+	0x1046304004014800,
+	0x00040180810280a8,
+	0x2001844000109000,
+	0x20450420100a08c2,
+	0x0004004c04080022,
+	0x98002008010b0104,
+	0x0610008200002200,
+	0x0211102480010040,
+	0x0401520a04440101,
+	0x0020c50040050401,
+	0x4008012860380801,
+	0x84108c5402002018,
+	0xc0a2082090030800,
+	0x0480104200811800,
+	0x00202000a0843400,
+	0x0089021604108600,
+	0x0044042884000600,
+	0x4010394200240080,
+	0x0068821002a04128,
+	0x10020d01084260c2,
+	0x0014910080901000,
+	0x4020429042020105,
+	0x0010082803040820,
+	0x0854a02011024002,
+	0x0820210401204210,
+	0x0002280204004468,
+	0x0040141084042000,
+	0x0040010128010424,
+	0x2008008820a41020,
+	0x0221000224840402,
+	0x0000090a10061a02,
+	0x1098000a22284201,
+	0x0112400302240100,
+	0x1402880204004208,
+}

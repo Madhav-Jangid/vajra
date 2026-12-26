@@ -17,7 +17,7 @@ type mobilityTerm struct {
 	mg, eg, baseline int
 }
 
-func (m mobilityTerm) score(squares, phase int) int {
+func (m *mobilityTerm) score(squares, phase int) int {
 	d := squares - m.baseline
 
 	return taper(m.mg*d, m.eg*d, phase)
@@ -30,9 +30,6 @@ const (
 
 var (
 	knightAttacks [64]uint64
-
-	bishopDirs = [4][2]int{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
-	rookDirs   = [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 )
 
 func init() {
@@ -49,25 +46,12 @@ func init() {
 	}
 }
 
-func slideAttacks(sq int, occ uint64, dirs [4][2]int) uint64 {
-	var attacks uint64
+func bishopAttacks(sq int, occ uint64) uint64 {
+	return uint64(chess.BishopAttacks(sq, chess.Bitboard(occ)))
+}
 
-	for _, d := range dirs {
-		f, r := sq%8+d[0], sq/8+d[1]
-
-		for f >= 0 && f < 8 && r >= 0 && r < 8 {
-			bit := uint64(1) << uint(r*8+f)
-			attacks |= bit
-
-			if occ&bit != 0 {
-				break
-			}
-
-			f, r = f+d[0], r+d[1]
-		}
-	}
-
-	return attacks
+func rookAttacks(sq int, occ uint64) uint64 {
+	return uint64(chess.RookAttacks(sq, chess.Bitboard(occ)))
 }
 
 func pawnAttacks(pawns uint64, color chess.Color) uint64 {
@@ -99,34 +83,36 @@ func mobilityScore(
 	phase int,
 ) (mobility, threats int) {
 
-	allowed := ^ownOcc
-	safe := allowed &^ enemyPawnAtk
+	safe := ^ownOcc &^ enemyPawnAtk
 
-	visit := func(sq int, attacks uint64, term mobilityTerm, value int) {
-		n := bits.OnesCount64(attacks & safe)
-		mobility += term.score(n, phase)
+	visit := func(sq int, attacks uint64, term *mobilityTerm, value int) {
+		reach := attacks & safe
+		mobility += term.score(bits.OnesCount64(reach), phase)
 
 		if enemyPawnAtk&(uint64(1)<<uint(sq)) != 0 {
-			escapes := bits.OnesCount64(attacks & safe &^ enemyPawnOcc)
-			threats -= threatPenalty(value, escapes)
+			threats -= threatPenalty(value, bits.OnesCount64(reach&^enemyPawnOcc))
 		}
 	}
 
-	forEachSquare(knights, func(sq int) {
-		visit(sq, knightAttacks[sq], knightMobility, KnightValue)
-	})
+	for b := uint64(knights); b != 0; b &= b - 1 {
+		sq := bits.TrailingZeros64(b)
+		visit(sq, knightAttacks[sq], &knightMobility, KnightValue)
+	}
 
-	forEachSquare(bishops, func(sq int) {
-		visit(sq, slideAttacks(sq, occ, bishopDirs), bishopMobility, BishopValue)
-	})
+	for b := uint64(bishops); b != 0; b &= b - 1 {
+		sq := bits.TrailingZeros64(b)
+		visit(sq, bishopAttacks(sq, occ), &bishopMobility, BishopValue)
+	}
 
-	forEachSquare(rooks, func(sq int) {
-		visit(sq, slideAttacks(sq, occ, rookDirs), rookMobility, RookValue)
-	})
+	for b := uint64(rooks); b != 0; b &= b - 1 {
+		sq := bits.TrailingZeros64(b)
+		visit(sq, rookAttacks(sq, occ), &rookMobility, RookValue)
+	}
 
-	forEachSquare(queens, func(sq int) {
-		visit(sq, slideAttacks(sq, occ, rookDirs)|slideAttacks(sq, occ, bishopDirs), queenMobility, QueenValue)
-	})
+	for b := uint64(queens); b != 0; b &= b - 1 {
+		sq := bits.TrailingZeros64(b)
+		visit(sq, rookAttacks(sq, occ)|bishopAttacks(sq, occ), &queenMobility, QueenValue)
+	}
 
 	return mobility, threats
 }
@@ -162,19 +148,35 @@ func kingDanger(
 	ring := kingRing[kingSq]
 	units, attackers := 0, 0
 
-	hit := func(attacks uint64, weight int) {
-		if attacks&ring != 0 {
-			units += weight
+	for b := uint64(knights); b != 0; b &= b - 1 {
+		if knightAttacks[bits.TrailingZeros64(b)]&ring != 0 {
+			units += 2
 			attackers++
 		}
 	}
 
-	forEachSquare(knights, func(sq int) { hit(knightAttacks[sq], 2) })
-	forEachSquare(bishops, func(sq int) { hit(slideAttacks(sq, occ, bishopDirs), 2) })
-	forEachSquare(rooks, func(sq int) { hit(slideAttacks(sq, occ, rookDirs), 3) })
-	forEachSquare(queens, func(sq int) {
-		hit(slideAttacks(sq, occ, rookDirs)|slideAttacks(sq, occ, bishopDirs), 5)
-	})
+	for b := uint64(bishops); b != 0; b &= b - 1 {
+		if bishopAttacks(bits.TrailingZeros64(b), occ)&ring != 0 {
+			units += 2
+			attackers++
+		}
+	}
+
+	for b := uint64(rooks); b != 0; b &= b - 1 {
+		if rookAttacks(bits.TrailingZeros64(b), occ)&ring != 0 {
+			units += 3
+			attackers++
+		}
+	}
+
+	for b := uint64(queens); b != 0; b &= b - 1 {
+		sq := bits.TrailingZeros64(b)
+
+		if (rookAttacks(sq, occ)|bishopAttacks(sq, occ))&ring != 0 {
+			units += 5
+			attackers++
+		}
+	}
 
 	if attackers < 2 {
 		return units

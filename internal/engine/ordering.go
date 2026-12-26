@@ -1,7 +1,8 @@
 package engine
 
 import (
-	"sort"
+	"slices"
+
 	"vajra/internal/chess"
 )
 
@@ -31,10 +32,27 @@ func isQuiet(m chess.Move) bool {
 	return m.Flags&(chess.Capture|chess.Promotion) == 0
 }
 
+type scoredMove struct {
+	move  chess.Move
+	score int
+}
+
 func orderMoves(moves []chess.Move) {
-	sort.Slice(moves, func(i, j int) bool {
-		return moveScore(moves[i]) > moveScore(moves[j])
-	})
+	orderCaptures(moves, nil)
+}
+
+// orderCaptures sorts by capture value. buf is scratch space, so that scores
+// are computed once per move and nothing is allocated.
+func orderCaptures(moves []chess.Move, buf []scoredMove) {
+	for _, m := range moves {
+		buf = append(buf, scoredMove{m, moveScore(m)})
+	}
+
+	slices.SortFunc(buf, func(a, b scoredMove) int { return b.score - a.score })
+
+	for i := range buf {
+		moves[i] = buf[i].move
+	}
 }
 
 var UseKillers = true
@@ -82,27 +100,42 @@ func orderMovesHeuristic(
 		return
 	}
 
-	score := func(m chess.Move) int {
-		if !isQuiet(m) {
-			return captureOffset + moveScore(m)
+	buf := state.scratch[:0]
+
+	// Insertion sort: moves with equal scores keep their order.
+	for _, m := range moves {
+		s := scoredMove{m, state.moveScore(m, color, ply)}
+		buf = append(buf, s)
+
+		i := len(buf) - 1
+		for ; i > 0 && buf[i-1].score < s.score; i-- {
+			buf[i] = buf[i-1]
 		}
 
-		s := 0
-
-		if UseKillers {
-			if slot := state.killers.isKiller(ply, m); slot >= 0 {
-				s += killerBonus - slot
-			}
-		}
-
-		if UseHistory {
-			s += state.history.get(color, m)
-		}
-
-		return s
+		buf[i] = s
 	}
 
-	sort.SliceStable(moves, func(i, j int) bool {
-		return score(moves[i]) > score(moves[j])
-	})
+	for i := range buf {
+		moves[i] = buf[i].move
+	}
+}
+
+func (s *SearchState) moveScore(m chess.Move, color chess.Color, ply int) int {
+	if !isQuiet(m) {
+		return captureOffset + moveScore(m)
+	}
+
+	score := 0
+
+	if UseKillers {
+		if slot := s.killers.isKiller(ply, m); slot >= 0 {
+			score += killerBonus - slot
+		}
+	}
+
+	if UseHistory {
+		score += s.history.get(color, m)
+	}
+
+	return score
 }

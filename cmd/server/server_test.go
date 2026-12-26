@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -667,5 +668,42 @@ func TestUndoIsIgnoredWhenThereIsNothingOfYoursToTakeBack(t *testing.T) {
 
 	if len(last.History) != 1 || last.Turn != "b" {
 		t.Fatalf("undo must keep the engine's opening move, got %+v", last)
+	}
+}
+
+func TestEngineSeesTheGameHistory(t *testing.T) {
+	fastSearch(t)
+	playingAs(t, chess.White)
+	t.Cleanup(func() { engine.GameHistory = nil })
+
+	var want []uint64
+
+	for _, mv := range [][2]string{{"g1", "f3"}, {"g8", "f6"}, {"f3", "g1"}} {
+		want = append(want, engine.HashPosition(&chess.CurrentPosition))
+
+		m, ok := findMove(sq(mv[0]), sq(mv[1]), "")
+		if !ok {
+			t.Fatalf("%s%s is not legal", mv[0], mv[1])
+		}
+
+		applyMove(m)
+	}
+
+	engineReply(func(outMsg) {})
+
+	if !slices.Equal(engine.GameHistory, want) {
+		t.Fatalf("GameHistory = %v, want %v", engine.GameHistory, want)
+	}
+
+	undoMoves()
+
+	if got := gameHistory(); !slices.Equal(got, want[:2]) {
+		t.Fatalf("history after undo = %v, want %v", got, want[:2])
+	}
+
+	newGame()
+
+	if got := gameHistory(); len(got) != 0 {
+		t.Fatalf("a new game must have no history, got %v", got)
 	}
 }

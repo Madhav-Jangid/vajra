@@ -51,8 +51,8 @@ func attackersToSquare(b *chess.PieceBoards, sq int, occ uint64) uint64 {
 	atk |= knightAttackBB(sq) & uint64(b.WhiteKnights|b.BlackKnights)
 	atk |= kingRingOnly(sq) & uint64(b.WhiteKing|b.BlackKing)
 
-	diag := slideAttacks(sq, occ, bishopDirs)
-	ortho := slideAttacks(sq, occ, rookDirs)
+	diag := bishopAttacks(sq, occ)
+	ortho := rookAttacks(sq, occ)
 	atk |= diag & uint64(b.WhiteBishops|b.BlackBishops|b.WhiteQueens|b.BlackQueens)
 	atk |= ortho & uint64(b.WhiteRooks|b.BlackRooks|b.WhiteQueens|b.BlackQueens)
 	return atk
@@ -163,10 +163,10 @@ func see(p *chess.Position, m chess.Move) int {
 		occ &^= lvaBit
 
 		if lvaVal == PawnValue || lvaVal == BishopValue || lvaVal == QueenValue {
-			atk |= slideAttacks(m.To, occ, bishopDirs) & diagSliders
+			atk |= bishopAttacks(m.To, occ) & diagSliders
 		}
 		if lvaVal == RookValue || lvaVal == QueenValue {
-			atk |= slideAttacks(m.To, occ, rookDirs) & orthoSliders
+			atk |= rookAttacks(m.To, occ) & orthoSliders
 		}
 		atk &= occ
 
