@@ -105,6 +105,51 @@ func (p *Position) appendMoves(dst Moves, square int) Moves {
 	return dst
 }
 
+// appendCaptures adds the captures and promotions of one piece.
+func (p *Position) appendCaptures(dst Moves, square int) Moves {
+	b := &p.Board
+	piece := b.squares[square]
+	color := GetColor(piece)
+
+	var targets Bitboard
+
+	switch piece {
+	case WhitePawn, BlackPawn:
+		if square/8 == 1 && color == Black || square/8 == 6 && color == White {
+			return p.appendPawnMoves(dst, square, color) // all of them promote
+		}
+
+		// pawnAttackers of the other colour are the squares this pawn attacks.
+		targets = pawnAttackers[opponent(color)][square]
+
+		if p.EnPassant >= 0 && targets&(1<<uint(p.EnPassant)) != 0 && p.EnPassant/8 == 2+3*int(color) {
+			captured := WhitePawn
+			if color == White {
+				captured = BlackPawn
+			}
+
+			dst = append(dst, Move{From: square, To: p.EnPassant, Piece: piece, Captured: captured, Flags: Capture | EnPassant})
+		}
+	case WhiteKnight, BlackKnight:
+		targets = knightAttacks[square]
+	case WhiteBishop, BlackBishop:
+		targets = BishopAttacks(square, b.Occupied())
+	case WhiteRook, BlackRook:
+		targets = RookAttacks(square, b.Occupied())
+	case WhiteQueen, BlackQueen:
+		targets = BishopAttacks(square, b.Occupied()) | RookAttacks(square, b.Occupied())
+	case WhiteKing, BlackKing:
+		targets = kingAttacks[square]
+	}
+
+	for targets &= b.Side(opponent(color)); targets != 0; targets &= targets - 1 {
+		to := bits.TrailingZeros64(uint64(targets))
+		dst = append(dst, Move{From: square, To: to, Piece: piece, Captured: b.squares[to], Flags: Capture})
+	}
+
+	return dst
+}
+
 func (p *Position) stepMoves(dst Moves, square int, piece Piece, dirs Directions) Moves {
 	rank, file := square/8, square%8
 

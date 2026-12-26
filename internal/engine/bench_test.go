@@ -43,13 +43,15 @@ func (s searchStats) nps() float64 {
 func ttOccupancy() float64 {
 	used := 0
 
-	for _, e := range TT.entries {
-		if e.Valid && e.Gen == TT.gen {
-			used++
+	for i := range TT.buckets {
+		for j := range TT.buckets[i] {
+			if TT.buckets[i][j].data.Load() != 0 {
+				used++
+			}
 		}
 	}
 
-	return float64(used) / float64(len(TT.entries))
+	return float64(used) / float64(ttBucketSize*len(TT.buckets))
 }
 
 // runSearch is IterativeSearch with the bookkeeping a benchmark needs: it
@@ -102,10 +104,11 @@ func perftCount(p *chess.Position, depth int) uint64 {
 	return n
 }
 
+// One bucket is the smallest table there is.
 func withOneSlotTable(f func()) {
 	saved := TT
 
-	TT = &TranspositionTable{entries: make([]TTEntry, 1)}
+	TT = &TranspositionTable{buckets: make([]ttBucket, 1), age: 1}
 
 	defer func() { TT = saved }()
 

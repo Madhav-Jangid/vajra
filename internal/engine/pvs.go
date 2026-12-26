@@ -60,6 +60,8 @@ func searchMove(
 		}
 	}
 
+	state.setPlayed(ply, move)
+
 	undo := p.MakeMove(move)
 
 	if reduce > 0 && p.InCheck(p.SideToMove) {

@@ -60,11 +60,11 @@ The search is a negamax alpha-beta search driven by iterative deepening. Scores 
 | Iterative deepening | Searches depth 1, 2, 3 and so on. Each completed depth feeds the next one its best move. A search can stop at any moment and still return the best move so far. |
 | Aspiration windows | From depth 4, searches a narrow window around the previous score (50 centipawns) and widens it on a fail high or low. |
 | Principal variation search | The first move gets a full window. Later moves are searched with a zero-width window and re-searched only if they beat alpha. |
-| Transposition table | 64 MB by default. Stores score, bound type, depth and best move. Entries carry a generation number, so clearing the table between searches is instant. |
+| Transposition table | 64 MB by default. Stores score, bound type, depth and best move in 16 bytes, four entries to a bucket. Entries survive from move to move and carry an age, and the shallowest and oldest are replaced first. Positions that differ only in the halfmove clock share an entry until the clock reaches 60. |
 | Null-move pruning | At depth 3 and above, when the side to move has at least two non-pawn pieces and is not in check, passes the move with a reduction of 2 (3 from depth 6). |
 | Reverse futility pruning | At depth 3 and below, returns early when the static evaluation is more than 120 centipawns per remaining depth above beta. |
 | Late move reductions | The first four moves are searched at full depth. Later quiet moves that do not give check are searched 1 to 2 plies shallower and verified at full depth if they look promising. |
-| Quiescence search | Resolves captures and promotions at the horizon, with stand-pat, delta pruning (200 centipawns) and static exchange evaluation to skip losing captures. |
+| Quiescence search | Resolves captures and promotions at the horizon, with stand-pat, delta pruning (200 centipawns) and static exchange evaluation to skip losing captures. A side in check searches every legal answer instead. Results go through the transposition table. |
 | Draw detection | Repetition (using the game history sent by the GUI), the fifty-move rule and insufficient material. |
 
 Reverse futility, null-move pruning, late move reductions and the quiescence pruning are controlled by one switch (`UseLMR`). The tests switch it off wherever they need an exact, unpruned score to compare against.
@@ -74,13 +74,17 @@ Reverse futility, null-move pruning, late move reductions and the quiescence pru
 Moves are tried in this order:
 
 1. The best move from the transposition table.
-2. Captures and promotions, by victim value minus attacker value (most valuable victim, least valuable attacker).
+2. Captures and promotions that do not lose material, by victim value minus attacker value (most valuable victim, least valuable attacker).
 3. Killer moves: two quiet moves per ply that recently caused a beta cutoff.
-4. Quiet moves by history score, which counts how often a move caused a cutoff (capped so history never outranks a strong capture).
+4. The countermove: the quiet move that last refuted the opponent's previous move.
+5. Quiet moves by history score, which counts how often a move caused a cutoff (capped so history never outranks a strong capture).
+6. Captures that lose material by static exchange evaluation.
+
+The next move is selected only when it is needed, because most nodes are cut off after a few moves.
 
 ### Multi-threaded search
 
-Threads use Lazy SMP. Each helper thread runs its own iterative deepening on a private copy of the position, with its own killer and history tables and its own repetition path. The helpers share only the transposition table, which is protected by 1,024 striped locks. They start at different depths so they explore different parts of the tree. The main thread alone decides the move and prints the `info` lines. Node counts with more than one thread vary from run to run, which is expected with Lazy SMP. Single-threaded search is fully deterministic.
+Threads use Lazy SMP. Each helper thread runs its own iterative deepening on a private copy of the position, with its own killer and history tables and its own repetition path. The helpers share only the transposition table, which works without locks: each entry stores its key XORed with its data, so an entry half written by another thread reads as a miss. They start at different depths so they explore different parts of the tree. The main thread alone decides the move and prints the `info` lines. Node counts with more than one thread vary from run to run, which is expected with Lazy SMP. Single-threaded search is fully deterministic.
 
 ### Stopping a search
 

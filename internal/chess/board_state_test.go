@@ -120,6 +120,23 @@ func TestPinShortcutMatchesFullLegalityCheck(t *testing.T) {
 				}
 			}
 
+			captures := map[Move]bool{}
+			for _, m := range p.AppendLegalCaptures(nil) {
+				captures[m] = true
+			}
+
+			for _, m := range slow {
+				if want := m.Flags&(Capture|Promotion) != 0; captures[m] != want {
+					t.Fatalf("%s: listed as a capture = %v, want %v in %s", moveName(m), captures[m], want, p.FEN())
+				}
+
+				delete(captures, m)
+			}
+
+			if len(captures) != 0 {
+				t.Fatalf("captures that are not legal moves in %s: %v", p.FEN(), captures)
+			}
+
 			if depth == 0 {
 				return
 			}

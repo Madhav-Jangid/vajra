@@ -65,8 +65,17 @@ func (p *Position) AllLegalMoves() Moves {
 	return p.AppendAllLegalMoves(make(Moves, 0, 48))
 }
 
-// AppendAllLegalMoves adds every legal move to dst, so a caller can reuse memory.
+// AppendAllLegalMoves adds every legal move to moves, so a caller can reuse memory.
 func (p *Position) AppendAllLegalMoves(moves Moves) Moves {
+	return p.appendLegal(moves, false)
+}
+
+// AppendLegalCaptures adds the legal captures and promotions to moves.
+func (p *Position) AppendLegalCaptures(moves Moves) Moves {
+	return p.appendLegal(moves, true)
+}
+
+func (p *Position) appendLegal(moves Moves, capturesOnly bool) Moves {
 	b := &p.Board
 	side := p.SideToMove
 	ownOcc := b.Side(side)
@@ -81,7 +90,15 @@ func (p *Position) AppendAllLegalMoves(moves Moves) Moves {
 	for bb := uint64(ownOcc); bb != 0; bb &= bb - 1 {
 		sq := bits.TrailingZeros64(bb)
 		start := len(moves)
-		moves = p.appendMoves(moves, sq)
+		if capturesOnly {
+			moves = p.appendCaptures(moves, sq)
+		} else {
+			moves = p.appendMoves(moves, sq)
+		}
+
+		if len(moves) == start {
+			continue
+		}
 
 		needCheck := inCheck || sq == kingSq || (pinned&(Bitboard(1)<<uint(sq))) != 0
 		if !needCheck && (p.EnPassant < 0 || !isPawn(b.squares[sq])) {

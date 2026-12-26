@@ -58,7 +58,7 @@ vajra bench
 | 12 Pawn endgame | 66,018 | 83 | 789,208 |
 | **Total** | **6,186,314** | **13,882** | **445,604** |
 
-The total node count, 6,186,314, is the bench signature for this version. It is identical on every run and every operating system, because a single-threaded search is fully deterministic. A change to the search or evaluation changes it, and a refactor or speed-up must not. See [development](development.md#the-bench-signature).
+The total node count, 6,186,314, was the bench signature for that version. The current one is [below](#search-and-hash-table-changes). It is identical on every run and every operating system, because a single-threaded search is fully deterministic. A change to the search or evaluation changes it, and a refactor or speed-up must not. See [development](development.md#the-bench-signature).
 
 ### Single thread speed over time
 
@@ -81,6 +81,19 @@ A second pass added a piece array, an incremental hash, magic bitboards, a reuse
 
 A `GOAMD64=v3` build was no faster than the default one.
 
+### Search and hash table changes
+
+The next step changed how the engine searches, so the bench signature is now **6,712,810**. Each change was played against the build before it with `cmd/match` at 0.5 seconds + 0.005 seconds a move (2026-12-27, AMD Ryzen 5 5600H, 5 games at a time):
+
+| Change | Games | Elo difference | Verdict |
+| --- | --- | --- | --- |
+| Hash key shared across halfmove clocks | 800 | +10 ± 21 | undecided, kept |
+| Lock-free table with buckets and ageing | not recorded | not recorded | accepted |
+| Quiescence: captures only, answers checks, uses the table | 114 | +117 ± 59 | accepted |
+| Move picker, losing captures last, countermoves | not recorded | not recorded | accepted |
+| All four against the build before them | 48 | +267 ± 115 | accepted |
+
+Matches that stop as soon as they are decided overstate the difference, and so does self-play at very short time controls. These figures say which build is stronger, not what rating it has.
 ## Multi-threaded search
 
 Each row searches three positions (start, Kiwipete and an Italian game middlegame) for 5 seconds each and reports the reported speed (nodes from all threads) and the depth reached.

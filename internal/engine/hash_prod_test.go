@@ -164,20 +164,74 @@ func TestTranspositionTableEdgeCases(t *testing.T) {
 		}
 	})
 
-	t.Run("a colliding key replaces the old entry", func(t *testing.T) {
+	t.Run("a full bucket gives up its shallowest entry", func(t *testing.T) {
 		tt := NewTranspositionTable(1)
-		a := uint64(12345)
-		b := a + uint64(len(tt.entries))
 
-		tt.Store(a, 8, 10, TTExact, chess.Move{})
-		tt.Store(b, 1, 20, TTExact, chess.Move{})
-
-		if _, ok := tt.Probe(a); ok {
-			t.Fatal("the older colliding entry should be gone")
+		// Small keys all belong to the first bucket.
+		for i, depth := range []int{8, 2, 9, 7} {
+			tt.Store(uint64(i+1), depth, depth, TTExact, chess.Move{})
 		}
 
-		if entry, ok := tt.Probe(b); !ok || entry.Score != 20 {
-			t.Fatalf("the newer entry should be found, got %+v %v", entry, ok)
+		tt.Store(5, 1, 20, TTExact, chess.Move{})
+
+		if _, ok := tt.Probe(2); ok {
+			t.Fatal("the shallowest entry should be gone")
+		}
+
+		for _, key := range []uint64{1, 3, 4, 5} {
+			if _, ok := tt.Probe(key); !ok {
+				t.Fatalf("key %d should still be there", key)
+			}
+		}
+	})
+
+	t.Run("entries from old searches go first", func(t *testing.T) {
+		tt := NewTranspositionTable(1)
+
+		tt.Store(1, 9, 1, TTExact, chess.Move{})
+
+		for i := 0; i < 3; i++ {
+			tt.NewSearch()
+		}
+
+		for key := uint64(2); key <= 4; key++ {
+			tt.Store(key, 3, 1, TTExact, chess.Move{})
+		}
+
+		if entry, ok := tt.Probe(1); !ok || entry.Depth != 9 {
+			t.Fatal("a new search must keep old entries while there is room")
+		}
+
+		tt.Store(5, 1, 1, TTExact, chess.Move{})
+
+		if _, ok := tt.Probe(1); ok {
+			t.Fatal("the old entry should have made room")
+		}
+	})
+
+	t.Run("extreme values survive packing", func(t *testing.T) {
+		tt := NewTranspositionTable(1)
+		m := chess.Move{From: 63, To: 55, Piece: chess.BlackPawn, Captured: chess.WhiteBishop,
+			Promotion: chess.BlackBishop, Flags: chess.Capture | chess.Promotion}
+
+		for _, score := range []int{MateScore, -MateScore, MateScore + MaxPly, -MateScore - MaxPly, 0, -1} {
+			tt.Store(3, 255, score, TTUpperBound, m)
+
+			entry, ok := tt.Probe(3)
+			if want := (TTEntry{Key: 3, Depth: 255, Score: score, Flag: TTUpperBound, BestMove: m}); !ok || entry != want {
+				t.Fatalf("got %+v, want %+v", entry, want)
+			}
+		}
+	})
+
+	t.Run("a result without a move keeps the known one", func(t *testing.T) {
+		tt := NewTranspositionTable(1)
+
+		tt.Store(3, 4, 1, TTExact, chess.Move{From: 12, To: 28})
+		tt.Store(3, 5, 1, TTUpperBound, chess.Move{})
+
+		if entry, _ := tt.Probe(3); entry.Depth != 5 || entry.BestMove.To != 28 {
+			t.Fatalf("got %+v", entry)
 		}
 	})
 

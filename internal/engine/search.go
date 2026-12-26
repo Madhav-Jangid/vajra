@@ -34,10 +34,13 @@ type SearchState struct {
 	history HistoryTable
 	path    *[]uint64
 
-	arena   []chess.Move // legal moves of every node on the current line
-	scratch [256]scoredMove
-	pending uint64 // nodes not yet added to Nodes
-	ticks   uint32
+	arena    []chess.Move // legal moves of every node on the current line
+	scores   []int        // their ordering scores
+	played   [MaxPly]chess.Move
+	counters [13][64]chess.Move
+	scratch  [256]scoredMove
+	pending  uint64 // nodes not yet added to Nodes
+	ticks    uint32
 }
 
 // checkInterval is how many nodes pass between looks at the clock.
@@ -143,22 +146,30 @@ func insufficientMaterial(p *chess.Position) bool {
 	return bits.OnesCount64(uint64(minors)) <= 1
 }
 
+// clockKeyFrom is the halfmove clock from which positions with different clocks
+// stop sharing table entries.
+const clockKeyFrom = 60
+
+// transpositionKey is the hash of the position. Close to the fifty-move limit a
+// score depends on the clock, so there the key depends on it too.
 func transpositionKey(p *chess.Position) uint64 {
 	hash := HashPosition(p)
-	if p.HalfmoveClock <= 0 {
+	if p.HalfmoveClock < clockKeyFrom {
 		return hash
 	}
 
-	x := uint64(p.HalfmoveClock) + 0x9e3779b97f4a7c15
+	x := uint64(p.HalfmoveClock/4) + 0x9e3779b97f4a7c15
 	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
 	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
-	x ^= x >> 31
-	return hash ^ x
+
+	return hash ^ x ^ (x >> 31)
 }
 
 func startSearch(timeLimit time.Duration) time.Time {
 	atomic.StoreUint64(&Nodes, 0)
-	if !PreserveTT {
+	if PreserveTT {
+		TT.NewSearch()
+	} else {
 		TT.Clear()
 	}
 	history = append(history[:0], GameHistory...)
@@ -359,12 +370,17 @@ func negamaxSearch(
 	}
 
 	*path = append(*path, hash)
-	base := len(state.arena)
+	base, scoreBase := len(state.arena), len(state.scores)
 
 	defer func() {
 		*path = (*path)[:len(*path)-1]
 		state.arena = state.arena[:base]
+		state.scores = state.scores[:scoreBase]
 	}()
+
+	if depth <= 0 && UseLMR {
+		return qsearch(p, ply, alpha, beta, deadline, state)
+	}
 
 	originalAlpha := alpha
 
@@ -426,6 +442,7 @@ func negamaxSearch(
 		} else {
 			p.SideToMove = chess.White
 		}
+		state.setPlayed(ply+1, chess.Move{})
 		nullScore, ok := negamaxSearch(p, depth-1-r, ply+1, -beta, -beta+1, deadline, state, false)
 		if p.SideToMove == chess.White {
 			p.SideToMove = chess.Black
@@ -441,18 +458,17 @@ func negamaxSearch(
 		}
 	}
 
-	if UseMoveOrdering {
-		orderMovesHeuristic(moves, p.SideToMove, ply, state)
-
-		if hit {
-			moves = putTTMoveFirst(moves, entry.BestMove)
-		}
-	}
+	picker := state.pickMoves(p, moves, entry.BestMove, ply)
 
 	bestScore := -Infinity
 	var bestMove chess.Move
 
-	for i, move := range moves {
+	for i := 0; ; i++ {
+		move, more := picker.pick()
+		if !more {
+			break
+		}
+
 		score, ok := searchMove(p, move, depth-1, ply+1, alpha, beta, i, deadline, state)
 
 		if !ok {
@@ -474,6 +490,7 @@ func negamaxSearch(
 
 				if UseKillers {
 					state.killers.store(ply, move)
+					state.storeCountermove(ply, move)
 				}
 			}
 

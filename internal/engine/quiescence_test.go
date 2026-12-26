@@ -783,3 +783,47 @@ func TestNegamaxDepthZeroUsesQuiescence(t *testing.T) {
 		)
 	}
 }
+
+// With selective search on, a side in check may not stand pat: it has to look at
+// every legal answer, quiet ones included.
+func TestQuiescenceAnswersChecks(t *testing.T) {
+	reset(t)
+
+	UseLMR = true
+
+	p, err := chess.ParseFEN("4r1k1/8/8/8/8/8/5PPP/6K1 w - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	quiet, _ := quiescence(&p, 0, -Infinity, Infinity, time.Time{})
+	if quiet != evalSide(&p) {
+		t.Fatalf("without a check or capture the static score %d should stand, got %d", evalSide(&p), quiet)
+	}
+
+	mated, err := chess.ParseFEN("6k1/8/8/8/8/8/5PPP/4r1K1 w - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if score, _ := quiescence(&mated, 3, -Infinity, Infinity, time.Time{}); score != -MateScore+3 {
+		t.Fatalf("mate must be seen, got %d", score)
+	}
+
+	// One legal answer, a quiet king move, after which Black takes the queen.
+	fork, err := chess.ParseFEN("6k1/8/8/8/8/5n2/3Q3P/6K1 w - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	Nodes = 0
+
+	score, ok := quiescence(&fork, 0, -Infinity, Infinity, time.Time{})
+	if !ok || score > evalSide(&fork)-QueenValue/2 {
+		t.Fatalf("the fork costs the queen, but the score is %d against a static %d", score, evalSide(&fork))
+	}
+
+	if Nodes < 2 {
+		t.Fatalf("evasions were not searched, nodes=%d", Nodes)
+	}
+}
