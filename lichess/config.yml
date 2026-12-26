@@ -1,0 +1,87 @@
+# Settings for lichess-bot (https://github.com/lichess-bot-devs/lichess-bot).
+# setup.ps1 copies this file into the lichess-bot folder. Never put the token
+# here: start.ps1 asks for it and passes it on as LICHESS_BOT_TOKEN.
+token: "set by LICHESS_BOT_TOKEN"
+url: "https://lichess.org/"
+
+engine:
+  dir: "./engines/"
+  name: "vajra.exe"
+  working_dir: ""
+  protocol: "uci"
+  ponder: false # Vajra cannot think on the opponent's time yet
+  polyglot:
+    enabled: false
+  draw_or_resign:
+    resign_enabled: false
+    offer_draw_enabled: true
+    offer_draw_score: 0
+    offer_draw_moves: 10
+    offer_draw_pieces: 10
+  # Only options that Vajra has: lichess-bot stops on any other.
+  uci_options:
+    Move Overhead: 100
+    Threads: 4
+    Hash: 512
+  silence_stderr: false
+
+abort_time: 30
+fake_think_time: false
+rate_limiting_delay: 0
+move_overhead: 1000 # milliseconds kept back per move for the network
+max_takebacks_accepted: 0
+quit_after_all_games_finish: true # Ctrl+C lets the current game finish
+
+correspondence:
+  move_time: 60
+  checkin_period: 300
+  disconnect_time: 150
+  ponder: false
+
+challenge:
+  concurrency: 1 # one game at a time, so that every game gets all threads
+  sort_by: "best"
+  preference: "none"
+  accept_bot: true
+  only_bot: false
+  max_increment: 20
+  min_increment: 0
+  max_base: 1800
+  min_base: 60
+  max_days: 14
+  min_days: 1
+  variants:
+    - standard
+  time_controls:
+    - bullet
+    - blitz
+    - rapid
+    - classical
+  modes:
+    - casual
+    # - rated # add once the first casual games have gone well
+  bullet_requires_increment: true
+  max_simultaneous_games_per_user: 1
+
+greeting:
+  hello: "Hi! I'm {me}, running the Vajra chess engine. Good luck!"
+  goodbye: "Good game!"
+  hello_spectators: "Hi! I'm {me}, running the Vajra chess engine."
+  goodbye_spectators: "Thanks for watching!"
+
+# Set allow_matchmaking to true to have the bot challenge other bots when idle.
+matchmaking:
+  allow_matchmaking: false
+  allow_during_games: false
+  challenge_variant: "standard"
+  challenge_timeout: 30
+  challenge_initial_time:
+    - 180
+    - 300
+  challenge_increment:
+    - 2
+    - 3
+  opponent_rating_difference: 300
+  rating_preference: "none"
+  challenge_mode: "casual"
+  challenge_filter: none
