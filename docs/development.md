@@ -63,6 +63,17 @@ go run ./cmd/match -depth-a 5 -depth-b 4
 go run ./cmd/match -depth-a 5 -depth-b 5 -lmr-a=false
 ```
 
+To compare two builds, give it two engine programs. They play with real clocks, several games at once, from generated openings with both colours:
+
+```sh
+go build -o new ./cmd/uci
+go run ./cmd/match -engine-a ./new -engine-b ./old -tc 0.5+0.005 -pairs 400 -concurrency 5 -sprt 0,20
+```
+
+`-sprt 0,20` stops the match once the result shows that A is nearer 20 Elo better than equal, or the reverse. An engine that goes silent loses the game, is restarted, and is reported with what it was doing. Use at most one game per physical core.
+
+For a rating, run the "Vajra vs Stockfish Strength Ladder" workflow, which plays Stockfish at several strengths with Cute Chess.
+
 Use `-h` for all options. `-min-score 0.6` makes the command exit with status 3 when player A scores below 60%, which is how CI uses it. A small number of games gives a wide margin, so judge a change by the margin as well as the score.
 
 ## Continuous integration

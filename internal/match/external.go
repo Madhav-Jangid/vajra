@@ -40,6 +40,8 @@ type ExternalResult struct {
 	Pairs    elo.Pairs
 	TimeLost [2]int // games lost on time by A and by B
 	LLR      float64
+	Verdict  int      // 1 when Elo1 was accepted, -1 when Elo0 was, 0 when undecided
+	Stalls   []string // reports on engines that went silent, each a loss on time
 }
 
 const (
@@ -53,10 +55,16 @@ const (
 	minPairsForVerdict = 20
 )
 
+// silenceLimit is how long past its clock an engine may stay silent before it is
+// treated as stuck.
+var silenceLimit = 5 * time.Second
+
 type process struct {
 	cmd   *exec.Cmd
 	in    io.WriteCloser
 	lines chan string
+
+	stall string // what a silent engine was doing; it must be restarted
 }
 
 func startProcess(path string, options []string) (*process, error) {
@@ -128,6 +136,25 @@ func (p *process) await(prefix string, timeout time.Duration, onLine func(string
 			return "", fmt.Errorf("no %q within %v", prefix, timeout)
 		}
 	}
+}
+
+// diagnose asks a silent engine whether it still reads commands and whether its
+// search still reacts to stop.
+func (p *process) diagnose() string {
+	var report strings.Builder
+
+	for _, probe := range [][2]string{{"isready", "readyok"}, {"stop", "bestmove"}} {
+		p.send(probe[0])
+
+		line, err := p.await(probe[1], 2*time.Second, func(s string) { report.WriteString("  " + s + "\n") })
+		if err != nil {
+			line = err.Error()
+		}
+
+		fmt.Fprintf(&report, "%s: %s\n", probe[0], line)
+	}
+
+	return report.String()
 }
 
 func (p *process) newGame() error {
@@ -263,13 +290,15 @@ func playExternal(white, black *process, opening []string, m *External) (result 
 			clocks[chess.White].Milliseconds(), clocks[chess.Black].Milliseconds(),
 			m.Inc.Milliseconds(), m.Inc.Milliseconds()))
 
-		line, err := p.await("bestmove", clocks[side]+5*time.Second, func(s string) {
+		line, err := p.await("bestmove", clocks[side]+silenceLimit, func(s string) {
 			if n, ok := scoreOf(s); ok {
 				score, scored = n, true
 			}
 		})
 		if err != nil {
-			return Draw, false, fmt.Errorf("%s: %w", p.cmd.Path, err)
+			p.stall = fmt.Sprintf("%s: %v with %v left, after %s\n%s", p.cmd.Path, err, clocks[side], strings.Join(moves, " "), p.diagnose())
+
+			return winFor(opponent), true, nil
 		}
 
 		clocks[side] -= time.Since(start)
@@ -352,7 +381,7 @@ func (m *External) Run() (ExternalResult, error) {
 
 			return
 		}
-		defer a.close()
+		defer func() { a.close() }()
 
 		b, err := startProcess(m.PathB, m.Options)
 		if err != nil {
@@ -360,7 +389,28 @@ func (m *External) Run() (ExternalResult, error) {
 
 			return
 		}
-		defer b.close()
+		defer func() { b.close() }()
+
+		// restart replaces an engine that went silent and keeps the report.
+		restart := func(p **process, path string) error {
+			if (*p).stall == "" {
+				return nil
+			}
+
+			mu.Lock()
+			result.Stalls = append(result.Stalls, (*p).stall)
+			mu.Unlock()
+
+			fresh, err := startProcess(path, m.Options)
+			if err != nil {
+				return err
+			}
+
+			(*p).close()
+			*p = fresh
+
+			return nil
+		}
 
 		for {
 			mu.Lock()
@@ -380,8 +430,20 @@ func (m *External) Run() (ExternalResult, error) {
 				return
 			}
 
+			if err := errors.Join(restart(&a, m.PathA), restart(&b, m.PathB)); err != nil {
+				fail(err)
+
+				return
+			}
+
 			second, secondTime, err := playExternal(b, a, opening, m)
 			if err != nil {
+				fail(err)
+
+				return
+			}
+
+			if err := errors.Join(restart(&a, m.PathA), restart(&b, m.PathB)); err != nil {
 				fail(err)
 
 				return
@@ -393,11 +455,8 @@ func (m *External) Run() (ExternalResult, error) {
 			result.Pairs[points(first, WhiteWins)+points(second, BlackWins)]++
 
 			if m.Elo0 != m.Elo1 {
-				result.LLR = result.Pairs.LLR(m.Elo0, m.Elo1)
-
-				if result.Pairs.Total() >= minPairsForVerdict && math.Abs(result.LLR) >= elo.SPRTBound {
-					stop = true
-				}
+				result.judge(m.Elo0, m.Elo1)
+				stop = stop || result.Verdict != 0
 			}
 
 			if m.Report != nil {
@@ -416,6 +475,21 @@ func (m *External) Run() (ExternalResult, error) {
 	wg.Wait()
 
 	return result, firstErr
+}
+
+// judge updates the test. The first verdict stands: games still being played
+// when it falls must not turn it back into "undecided".
+func (r *ExternalResult) judge(elo0, elo1 float64) {
+	r.LLR = r.Pairs.LLR(elo0, elo1)
+
+	if r.Verdict != 0 || r.Pairs.Total() < minPairsForVerdict || math.Abs(r.LLR) < elo.SPRTBound {
+		return
+	}
+
+	r.Verdict = 1
+	if r.LLR < 0 {
+		r.Verdict = -1
+	}
 }
 
 // points scores a game for A in half points.

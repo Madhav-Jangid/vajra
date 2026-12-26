@@ -1,16 +1,26 @@
 package match
 
 import (
+	"bufio"
+	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"vajra/internal/elo"
 	"vajra/internal/uci"
 )
 
 // The test binary doubles as a UCI engine, so real processes can be tested.
 func TestMain(m *testing.M) {
+	if os.Getenv("VAJRA_TEST_SILENT") == "1" {
+		silentEngine()
+
+		return
+	}
+
 	if os.Getenv("VAJRA_TEST_ENGINE") == "1" {
 		uci.New(os.Stdin, os.Stdout).Run()
 
@@ -18,6 +28,50 @@ func TestMain(m *testing.M) {
 	}
 
 	os.Exit(m.Run())
+}
+
+// silentEngine answers everything except go.
+func silentEngine() {
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		switch scanner.Text() {
+		case "uci":
+			fmt.Println("uciok")
+		case "isready":
+			fmt.Println("readyok")
+		case "quit":
+			return
+		}
+	}
+}
+
+func TestASilentEngineLosesAndIsRestarted(t *testing.T) {
+	t.Setenv("VAJRA_TEST_SILENT", "1")
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	old := silenceLimit
+	silenceLimit = 100 * time.Millisecond
+
+	t.Cleanup(func() { silenceLimit = old })
+
+	m := External{PathA: self, PathB: self, Base: 100 * time.Millisecond, Openings: Openings[:1], MaxPlies: 40}
+
+	result, err := m.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Games() != 2 || result.TimeLost != [2]int{1, 1} || len(result.Stalls) != 2 {
+		t.Fatalf("got %+v, want one loss on time each", result)
+	}
+
+	if !strings.Contains(result.Stalls[0], "isready: readyok") {
+		t.Fatalf("the report should say the engine still reads commands:\n%s", result.Stalls[0])
+	}
 }
 
 func TestExternalMatchPlaysPairs(t *testing.T) {
@@ -65,6 +119,23 @@ func TestPointsFollowTheColour(t *testing.T) {
 
 	if r.Wins != 1 || r.Losses != 1 || r.Draws != 1 || r.TimeLost != [2]int{1, 0} {
 		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestTheFirstVerdictStands(t *testing.T) {
+	r := ExternalResult{Pairs: elo.Pairs{0, 5, 20, 30, 20}}
+
+	r.judge(0, 20)
+
+	if r.Verdict != 1 {
+		t.Fatalf("verdict = %d with llr %.2f, want 1", r.Verdict, r.LLR)
+	}
+
+	r.Pairs[0] += 15
+	r.judge(0, 20)
+
+	if r.LLR >= elo.SPRTBound || r.Verdict != 1 {
+		t.Fatalf("late games changed the verdict to %d (llr %.2f)", r.Verdict, r.LLR)
 	}
 }
 

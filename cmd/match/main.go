@@ -96,14 +96,18 @@ func external(m match.External, tc string, pairs int, seed int64, sprt string) e
 		return err
 	}
 
+	for _, stall := range r.Stalls {
+		fmt.Println("engine went silent:", stall)
+	}
+
 	fmt.Println("final")
 	show(r)
 
 	if sprt != "" {
 		switch {
-		case r.LLR >= elo.SPRTBound:
+		case r.Verdict > 0:
 			fmt.Println("verdict: A is better, accept")
-		case r.LLR <= -elo.SPRTBound:
+		case r.Verdict < 0:
 			fmt.Println("verdict: no gain, reject")
 		default:
 			fmt.Println("verdict: undecided, more games needed")
