@@ -37,6 +37,9 @@ type SearchState struct {
 	arena    []chess.Move // legal moves of every node on the current line
 	scores   []int        // their ordering scores
 	played   [MaxPly]chess.Move
+	evals    [MaxPly]int        // static score of every node on the current line
+	excluded [MaxPly]chess.Move // move left out while testing whether it is the only good one
+	learned  *learnedTables
 	counters [13][64]chess.Move
 	scratch  [256]scoredMove
 	pending  uint64 // nodes not yet added to Nodes
@@ -274,6 +277,10 @@ func searchRootAspiration(
 	}
 
 	delta := 50
+	if expAspiration {
+		delta = 25
+	}
+
 	alpha := max(prevScore-delta, -Infinity)
 	beta := min(prevScore+delta, Infinity)
 
@@ -365,28 +372,49 @@ func negamaxSearch(
 
 	path := state.pathRef()
 
-	if repeatedIn(*path, hash, p.HalfmoveClock) || insufficientMaterial(p) {
-		return 0, true
+	var excluded chess.Move
+	if ply >= 0 && ply < MaxPly {
+		excluded = state.excluded[ply]
+		state.excluded[ply] = chess.Move{}
 	}
 
-	*path = append(*path, hash)
+	// A search without one move visits the same node again, already on the path.
+	verifying := excluded.From != excluded.To
+	pathLength := len(*path)
+
+	if !verifying {
+		if repeatedIn(*path, hash, p.HalfmoveClock) || insufficientMaterial(p) {
+			return 0, true
+		}
+
+		*path = append(*path, hash)
+	}
+
 	base, scoreBase := len(state.arena), len(state.scores)
 
 	defer func() {
-		*path = (*path)[:len(*path)-1]
+		*path = (*path)[:pathLength]
 		state.arena = state.arena[:base]
 		state.scores = state.scores[:scoreBase]
 	}()
+
+	inCheck := p.InCheck(p.SideToMove)
+
+	// A check leaves few replies, so look one ply further.
+	if expCheck && UseLMR && inCheck && ply < MaxPly/2 {
+		depth = max(depth, 0) + 1
+	}
 
 	if depth <= 0 && UseLMR {
 		return qsearch(p, ply, alpha, beta, deadline, state)
 	}
 
 	originalAlpha := alpha
+	pv := beta-alpha > 1
 
 	entry, hit := TT.Probe(transpositionKey(p))
 
-	if hit && entry.Depth >= depth {
+	if hit && entry.Depth >= depth && !verifying {
 		score := scoreFromTT(entry.Score, ply)
 
 		switch entry.Flag {
@@ -407,7 +435,10 @@ func negamaxSearch(
 		return qsearch(p, ply, alpha, beta, deadline, state)
 	}
 
-	inCheck := p.InCheck(p.SideToMove)
+	// Without a known move the ordering is poor, so search less deep first.
+	if expIIR && UseLMR && depth >= 5 && entry.BestMove.From == entry.BestMove.To {
+		depth--
+	}
 
 	moves := state.legalMoves(p)
 	if len(moves) == 0 {
@@ -419,21 +450,38 @@ func negamaxSearch(
 
 	staticEval := 0
 	if UseLMR && !inCheck {
-		staticEval = evalSide(p)
+		staticEval = state.staticScore(p)
 	}
 
-	if UseLMR && !inCheck && depth <= 3 && absInt(beta) < MateScore-1000 && nonPawnPieceCount(p, p.SideToMove) > 0 {
+	improving := state.noteEval(ply, staticEval, inCheck)
+
+	if verifying {
+		// Only the other moves are of interest, not shortcuts for the node.
+	} else if expNull {
+		margin := 90 * depth
+		if improving {
+			margin -= 60
+		}
+
+		if UseLMR && !inCheck && !pv && depth <= 7 && absInt(beta) < MateScore-1000 &&
+			nonPawnPieceCount(p, p.SideToMove) >= 2 && staticEval-margin >= beta {
+			return staticEval - margin, true
+		}
+	} else if UseLMR && !inCheck && depth <= 3 && absInt(beta) < MateScore-1000 && nonPawnPieceCount(p, p.SideToMove) > 0 {
 		if staticEval-120*depth >= beta {
 			return staticEval - 120*depth, true
 		}
 	}
 
-	if UseLMR && allowNull && depth >= 3 && !inCheck &&
+	if UseLMR && allowNull && !verifying && depth >= 3 && !inCheck &&
 		nonPawnPieceCount(p, p.SideToMove) >= 2 && beta < MateScore-1000 && alpha > -MateScore+1000 &&
 		staticEval >= beta {
 		r := 2
 		if depth >= 6 {
 			r = 3
+		}
+		if expNull {
+			r = 2 + depth/4 + min((staticEval-beta)/200, 3)
 		}
 		savedEP := p.EnPassant
 		p.EnPassant = -1
@@ -463,13 +511,47 @@ func negamaxSearch(
 	bestScore := -Infinity
 	var bestMove chess.Move
 
+	prune := expPrune && UseLMR && !pv && !inCheck && nonPawnPieceCount(p, p.SideToMove) > 0
+
 	for i := 0; ; i++ {
 		move, more := picker.pick()
 		if !more {
 			break
 		}
 
-		score, ok := searchMove(p, move, depth-1, ply+1, alpha, beta, i, deadline, state)
+		if verifying && sameMove(move, excluded) {
+			continue
+		}
+
+		if prune && bestScore > -MateScore+1000 && hopeless(p, move, depth, i, staticEval, alpha, improving) && !givesCheck(p, move) {
+			continue
+		}
+
+		extend := 0
+
+		if expSingular && UseLMR && !verifying && hit && depth >= 8 && ply > 0 && ply < MaxPly/2 &&
+			sameMove(move, entry.BestMove) && entry.Depth >= depth-3 && entry.Flag != TTUpperBound &&
+			absInt(entry.Score) < MateScore-1000 {
+			// Do all other moves fail well below the known one? Then it is the only
+			// good move, and worth a deeper look.
+			bound := entry.Score - 2*depth
+			state.excluded[ply] = move
+
+			others, ok := negamaxSearch(p, (depth-1)/2, ply, bound-1, bound, deadline, state, false)
+			state.excluded[ply] = chess.Move{}
+
+			if !ok {
+				return 0, false
+			}
+
+			if others < bound {
+				extend = 1
+			} else if !pv && bound >= beta {
+				return bound, true // several moves are good enough
+			}
+		}
+
+		score, ok := searchMove(p, move, depth-1+extend, ply+1, alpha, beta, i, deadline, state)
 
 		if !ok {
 			return 0, false
@@ -483,19 +565,21 @@ func negamaxSearch(
 		alpha = max(alpha, bestScore)
 
 		if alpha >= beta {
-			if isQuiet(move) {
-				if UseHistory {
-					state.history.update(p.SideToMove, move, depth)
-				}
+			if UseHistory {
+				state.learn(p.SideToMove, move, picker.moves[:i], ply, depth)
+			}
 
-				if UseKillers {
-					state.killers.store(ply, move)
-					state.storeCountermove(ply, move)
-				}
+			if UseKillers && isQuiet(move) {
+				state.killers.store(ply, move)
+				state.storeCountermove(ply, move)
 			}
 
 			break
 		}
+	}
+
+	if verifying {
+		return bestScore, true
 	}
 
 	flag := TTExact
@@ -504,6 +588,13 @@ func negamaxSearch(
 		flag = TTUpperBound
 	} else if bestScore >= beta {
 		flag = TTLowerBound
+	}
+
+	// A bound says something about the static score only if it lies beyond it, and
+	// a capture changes the material the static score was about.
+	if expCorrection && UseLMR && !inCheck && isQuiet(bestMove) && absInt(bestScore) < MateScore-1000 &&
+		!(flag == TTLowerBound && bestScore <= staticEval) && !(flag == TTUpperBound && bestScore >= staticEval) {
+		state.learnCorrection(p, staticEval, bestScore, depth)
 	}
 
 	TT.Store(transpositionKey(p), depth, scoreToTT(bestScore, ply), flag, bestMove)

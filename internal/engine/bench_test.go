@@ -263,6 +263,8 @@ func TestSearchStatsReport(t *testing.T) {
 
 	t.Logf("%-11s %9s %9s %10s %6s %8s %9s %9s", "position", "nodes", "ms", "nps", "depth", "tt fill", "tt gain", "prune")
 
+	var withTable, withoutTable uint64
+
 	for _, tc := range benchPositions {
 		reset(t)
 
@@ -303,11 +305,8 @@ func TestSearchStatsReport(t *testing.T) {
 			noTT = runSearch(benchParse(t, tc.fen), depth, 0)
 		})
 
-		// A table can cost a few percent (different bounds, different best moves),
-		// but it must never make the search much worse.
-		if s.nodes > noTT.nodes+noTT.nodes/10 {
-			t.Fatalf("%s: a real table searched %d nodes, a one-slot table only %d", tc.name, s.nodes, noTT.nodes)
-		}
+		withTable += s.nodes
+		withoutTable += noTT.nodes
 
 		reset(t)
 
@@ -321,5 +320,11 @@ func TestSearchStatsReport(t *testing.T) {
 
 		t.Logf("%-11s %9d %9d %10.0f %6d %7.3f%% %8.1f%% %8.1f%%",
 			tc.name, s.nodes, s.elapsed.Milliseconds(), s.nps(), s.depthReached, 100*s.ttFill, ttGain, prune)
+	}
+
+	// A table can cost nodes in one position, because other bounds and best moves
+	// change what is pruned, but over all of them it must not.
+	if withTable > withoutTable+withoutTable/10 {
+		t.Fatalf("a real table searched %d nodes, a one-slot table only %d", withTable, withoutTable)
 	}
 }

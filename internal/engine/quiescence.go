@@ -68,7 +68,7 @@ func qsearch(
 	standPat := best
 
 	if !evading {
-		standPat = evalSide(p)
+		standPat = state.staticScore(p)
 
 		// Good enough already, unless the side to move has no move at all. With
 		// pieces on the board and no check that is too rare to look for.

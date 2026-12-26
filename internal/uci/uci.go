@@ -66,6 +66,17 @@ func Budget(g GoArgs, side chess.Color, overhead time.Duration) (limit time.Dura
 	return max(min(limit, spare), time.Millisecond), depth
 }
 
+// hardLimit is the most a search may use when it is worth thinking longer than
+// the budget. It leaves enough on the clock for the moves after this one.
+func hardLimit(g GoArgs, side chess.Color, overhead, budget time.Duration) time.Duration {
+	remaining := g.BTime
+	if side == chess.White {
+		remaining = g.WTime
+	}
+
+	return max(budget, min(4*budget, (remaining-overhead)/3))
+}
+
 type Book interface {
 	Probe(p *chess.Position) (chess.Move, bool)
 }
@@ -307,6 +318,11 @@ func (e *Engine) startSearch(g GoArgs) {
 
 	engine.ClearStop()
 	engine.NodeLimit = g.Nodes
+
+	if engine.ExpTime && limit > 0 && g.MoveTime == 0 {
+		engine.SoftLimit = limit
+		limit = hardLimit(g, pos.SideToMove, e.overhead, limit)
+	}
 
 	engine.GameHistory = append([]uint64(nil), e.history...)
 

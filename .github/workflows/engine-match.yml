@@ -1,0 +1,156 @@
+name: Engine feature matches
+
+# Tests search features that are still switched off (internal/engine/experiment.go):
+# each one plays a match against the same engine without it. All results end up in
+# the artifact "feature-results" and in the summary of the "results" job.
+on:
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: "Most game pairs per feature (10 for a quick trial)"
+        default: "1500"
+      tc:
+        description: "Time control, seconds + increment"
+        default: "2+0.02"
+  push:
+    branches: [main]
+    paths: [internal/engine/experiment.go]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-match-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # stops on errors inside pipes too
+
+jobs:
+  test:
+    name: tests, features "${{ matrix.features }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # 0 stands for none.
+        features: ["0", bcde, bcdefghijkl, abcdefghijklm]
+    env:
+      FEATURES: ${{ matrix.features }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Bench
+        run: |
+          mkdir -p results
+          go run -ldflags "-X vajra/internal/engine.experiment=$FEATURES" ./cmd/uci bench | tee "results/bench-$FEATURES.txt"
+      - name: Test
+        run: |
+          go test -count=1 -timeout 30m -ldflags "-X vajra/internal/engine.experiment=$FEATURES" \
+            ./cmd/... ./internal/... 2>&1 | tee "results/tests-$FEATURES.txt"
+      - name: Report failures
+        if: failure()
+        run: |
+          grep -E '^ *--- FAIL|_test\.go:' "results/tests-$FEATURES.txt" | head -9 | while read -r line; do
+            echo "::error title=features $FEATURES::$line"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: part-tests-${{ matrix.features }}
+          path: results
+
+  match:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The first four build on each other.
+          - { name: history-penalties, new: b, old: "0" }
+          - { name: late-move-reductions, new: bc, old: b }
+          - { name: null-move, new: bcd, old: bc }
+          - { name: pruning, new: bcde, old: bcd }
+          # The others are added to those one at a time.
+          - { name: check-extension, new: bcdea, old: bcde }
+          - { name: internal-reduction, new: bcdef, old: bcde }
+          - { name: aspiration, new: bcdeg, old: bcde }
+          - { name: time-management, new: bcdeh, old: bcde }
+          - { name: capture-history, new: bcdei, old: bcde }
+          - { name: continuation-history, new: bcdej, old: bcde }
+          - { name: singular-extension, new: bcdek, old: bcde }
+          - { name: correction-history, new: bcdel, old: bcde }
+          - { name: thread-voting, new: bcdem, old: bcde, threads: 2 }
+          # Everything together against the engine as it is now.
+          - { name: core-four, new: bcde, old: "0" }
+          - { name: all, new: bcdefghijkl, old: "0" }
+    env:
+      NAME: ${{ matrix.name }}
+      NEW: ${{ matrix.new }}
+      OLD: ${{ matrix.old }}
+      THREADS: ${{ matrix.threads || 1 }}
+      PAIRS: ${{ inputs.pairs || '1500' }}
+      TC: ${{ inputs.tc || '2+0.02' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: |
+          mkdir -p results
+          go build -o match ./cmd/match
+          go build -ldflags "-X vajra/internal/engine.experiment=$NEW" -o new ./cmd/uci
+          go build -ldflags "-X vajra/internal/engine.experiment=$OLD" -o old ./cmd/uci
+      # A runner has two real cores, so two threads leave room for one game only.
+      - name: Play
+        run: |
+          {
+            echo "$NAME: features $NEW against $OLD, $TC, $THREADS thread(s)"
+            ./match -engine-a "$PWD/new" -engine-b "$PWD/old" -tc "$TC" -pairs "$PAIRS" \
+              -concurrency "$((2 / THREADS))" -seed 41 -sprt 0,10 \
+              -options "Hash=16,Move Overhead=20,Threads=$THREADS"
+          } 2>&1 | tee "results/match-$NAME.txt"
+      - name: Report
+        if: always()
+        run: |
+          score=$(grep '^games' "results/match-$NAME.txt" | tail -1 || true)
+          verdict=$(grep '^verdict' "results/match-$NAME.txt" || echo "no verdict")
+          echo "::notice title=$NAME::$score | $verdict"
+          echo "| $NAME | $score | $verdict |" > "results/row-$NAME.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: part-match-${{ matrix.name }}
+          path: results
+
+  results:
+    needs: [test, match]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: results
+          merge-multiple: true
+      - name: Collect
+        run: |
+          {
+            echo '| Feature | Result | Verdict |'
+            echo '| --- | --- | --- |'
+            cat results/row-*.md
+          } > results/summary.md
+          rm results/row-*.md
+          cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feature-results
+          path: results
+          retention-days: 90

@@ -46,13 +46,23 @@ func IterativeSearchWithInfo(
 	timeLimit time.Duration,
 	report func(SearchInfo),
 ) (chess.Move, bool) {
-	defer func() { NodeLimit = 0 }()
+	defer func() { NodeLimit, SoftLimit = 0, 0 }()
 
 	start := time.Now()
+	clock := timer{start: start, soft: SoftLimit, limit: timeLimit}
 	deadline := startSearch(timeLimit)
 	state := &SearchState{}
 
-	defer startHelpers(p, maxDepth, deadline)()
+	stopHelpers := startHelpers(p, maxDepth, deadline)
+	stopped := false
+
+	defer func() {
+		if !stopped {
+			stopHelpers()
+		}
+	}()
+
+	reached := 0
 
 	var best chess.Move
 
@@ -60,7 +70,7 @@ func IterativeSearchWithInfo(
 	prevScore := 0
 
 	for depth := 1; depth <= maxDepth; depth++ {
-		if timeLimit > 0 && found && depth >= 2 && time.Since(start) >= (timeLimit*2)/3 {
+		if clock.enough() {
 			break
 		}
 
@@ -77,6 +87,9 @@ func IterativeSearchWithInfo(
 			break
 		}
 
+		clock.finished(best, score)
+		reached = depth
+
 		if report != nil && ok {
 			report(SearchInfo{
 				Depth:    depth,
@@ -91,6 +104,18 @@ func IterativeSearchWithInfo(
 
 		if ok && mateProven(score, depth) {
 			break
+		}
+	}
+
+	stopped = true
+	helpers := stopHelpers()
+
+	// Another thread may have finished a deeper search and found a better move.
+	if expVoting && found {
+		for _, h := range helpers {
+			if h.depth > reached && h.score > prevScore {
+				best, reached, prevScore = h.best, h.depth, h.score
+			}
 		}
 	}
 
@@ -152,10 +177,20 @@ func mateProven(score, depth int) bool {
 	return depth > MateScore-score
 }
 
-func startHelpers(p *chess.Position, maxDepth int, deadline time.Time) func() {
+// helperResult is the last search a helper thread finished.
+type helperResult struct {
+	best         chess.Move
+	score, depth int
+}
+
+// startHelpers searches the position on the other threads too, which fills the
+// shared table. The returned function stops them and collects their results.
+func startHelpers(p *chess.Position, maxDepth int, deadline time.Time) func() []helperResult {
 	helpersStop.Store(false)
 
 	var wg sync.WaitGroup
+
+	results := make([]helperResult, max(Threads-1, 0))
 
 	for id := 1; id < Threads; id++ {
 		wg.Add(1)
@@ -169,7 +204,19 @@ func startHelpers(p *chess.Position, maxDepth int, deadline time.Time) func() {
 			var best chess.Move
 
 			for depth := 1 + id%2; depth <= maxDepth; depth++ {
-				move, ok, completed, _ := searchRootScored(&pos, depth, deadline, best, state)
+				last := &results[id-1]
+
+				var (
+					move          chess.Move
+					ok, completed bool
+					score         int
+				)
+
+				if expVoting {
+					move, ok, completed, score = searchRootAspiration(&pos, depth, last.score, last.depth > 0, deadline, best, state)
+				} else {
+					move, ok, completed, score = searchRootScored(&pos, depth, deadline, best, state)
+				}
 
 				if ok {
 					best = move
@@ -178,13 +225,19 @@ func startHelpers(p *chess.Position, maxDepth int, deadline time.Time) func() {
 				if !completed {
 					return
 				}
+
+				if ok {
+					*last = helperResult{best: move, score: score, depth: depth}
+				}
 			}
 		}(id, *p)
 	}
 
-	return func() {
+	return func() []helperResult {
 		helpersStop.Store(true)
 		wg.Wait()
 		helpersStop.Store(false)
+
+		return results
 	}
 }

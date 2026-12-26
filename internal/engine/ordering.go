@@ -19,13 +19,25 @@ func (h *HistoryTable) get(color chess.Color, m chess.Move) int {
 }
 
 func (h *HistoryTable) update(color chess.Color, m chess.Move, depth int) {
+	h.add(color, m, min(depth*depth, maxHistory))
+}
+
+func (h *HistoryTable) penalize(color chess.Color, m chess.Move, depth int) {
+	h.add(color, m, -min(depth*depth, maxHistory))
+}
+
+// add moves a score towards the limit, more slowly the closer it is, so that it
+// stays within maxHistory and new results outweigh old ones.
+func (h *HistoryTable) add(color chess.Color, m chess.Move, bonus int) {
 	s := &h.scores[color][m.From][m.To]
 
-	*s += depth * depth
+	if !expMalus {
+		*s = min(*s+bonus, maxHistory)
 
-	if *s > maxHistory {
-		*s = maxHistory
+		return
 	}
+
+	*s += bonus - *s*absInt(bonus)/maxHistory
 }
 
 func isQuiet(m chess.Move) bool {
@@ -122,7 +134,13 @@ func orderMovesHeuristic(
 
 func (s *SearchState) moveScore(m chess.Move, color chess.Color, ply int) int {
 	if !isQuiet(m) {
-		return captureOffset + moveScore(m)
+		score := captureOffset + moveScore(m)
+
+		if expCaptures && UseLMR && m.Flags&chess.Promotion == 0 {
+			score = max(score+s.captureScore(m)*4/5, captureOffset)
+		}
+
+		return score
 	}
 
 	score := 0
@@ -134,7 +152,7 @@ func (s *SearchState) moveScore(m chess.Move, color chess.Color, ply int) int {
 	}
 
 	if UseHistory {
-		score += s.history.get(color, m)
+		score += s.quietScore(color, m, ply)
 	}
 
 	return score

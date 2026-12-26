@@ -114,6 +114,12 @@ func see(p *chess.Position, m chess.Move) int {
 		return 0
 	}
 
+	return exchange(p, m)
+}
+
+// exchange is what a move wins or loses once all captures on its target square
+// are played out. Unlike see it also covers quiet moves to attacked squares.
+func exchange(p *chess.Position, m chess.Move) int {
 	b := &p.Board
 	occ := uint64(b.Occupied())
 	fromBit := uint64(1) << uint(m.From)
