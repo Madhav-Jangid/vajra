@@ -10,8 +10,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stockfish_elo: [2100, 2200, 2300, 2400, 2500]
-        batch: [1, 2]
+        stockfish_elo: [2500, 2600, 2700, 2800, 2900, 3000]
+        # Each batch plays its own openings, so the results can be added up.
+        batch: [1, 2, 3]
 
     steps:
       - name: Checkout
@@ -25,6 +26,10 @@ jobs:
       - name: Build Vajra UCI
         run: |
           go build -o vajra ./cmd/uci
+
+      - name: Generate openings
+        run: |
+          go run ./cmd/match -write-openings openings.epd -pairs 24 -seed "${{ matrix.stockfish_elo }}${{ matrix.batch }}"
 
       - name: Prepare Stockfish
         run: |
@@ -68,7 +73,7 @@ jobs:
           ./cutechess/build/cutechess-cli \
             -engine \
               cmd="$GITHUB_WORKSPACE/vajra" \
-              name="Vajra 0.1.0" \
+              name="Vajra ${GITHUB_SHA::7}" \
               proto=uci \
             -engine \
               cmd="$GITHUB_WORKSPACE/stockfish" \
@@ -81,11 +86,20 @@ jobs:
               proto=uci \
               option.Threads=1 \
               option.Hash=512 \
-            -games 25 \
+            -openings file=openings.epd format=epd order=sequential \
+            -games 2 \
+            -rounds 24 \
             -repeat \
             -recover \
-            -concurrency 1 \
-            -pgnout "$PGN"
+            -concurrency 2 \
+            -pgnout "$PGN" | tee tournament.log
+
+          {
+            echo '### Vajra against Stockfish ${{ matrix.stockfish_elo }}'
+            echo '```'
+            grep -E '^(Score of|Elo difference)' tournament.log | tail -2
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check PGN
         run: |
