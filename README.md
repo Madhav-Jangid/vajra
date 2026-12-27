@@ -4,7 +4,8 @@ Vajra is a UCI chess engine written in Go. It is a single static binary of about
 
 It also comes with a browser game, so you can play against it without installing a GUI.
 
-- **Fast.** About 450,000 nodes per second on one thread and 3.8 million with 8 threads, measured on an Intel Core i7-12700. Move generation runs perft at 6 to 8 million nodes per second.
+- **Strong.** About 2750 Elo against Stockfish's strength settings, see [below](#engine-strength).
+- **Fast.** More than a million nodes per second on one thread of an AMD Ryzen 5 5600H. Move generation runs perft at 6 to 8 million nodes per second.
 - **Correct.** Perft counts match the published values for the standard positions, and the test suite has 325 tests and 687 subtests.
 - **Reproducible.** `vajra bench` prints a deterministic node count, so any change to how the engine searches shows up as a different number.
 - **Readable.** Standard library only. The packages are small and each one does a single job.
@@ -13,9 +14,11 @@ It also comes with a browser game, so you can play against it without installing
 
 **Search**
 - Negamax alpha-beta with iterative deepening and aspiration windows
-- Principal variation search, late move reductions, null-move pruning, reverse futility pruning
+- Principal variation search, late move reductions, internal iterative reduction
+- Null-move, reverse futility, futility, late move and static exchange pruning
 - Quiescence search with static exchange evaluation
-- Transposition table, killer moves, history heuristic
+- Lock-free transposition table, killer moves, countermoves, history of quiet moves and captures
+- Time management that thinks longer when the best move changes or the score drops
 - Multi-threaded search (Lazy SMP)
 - Draw detection by repetition, the fifty-move rule and insufficient material
 
@@ -84,11 +87,12 @@ Then open the address `npm run dev` prints. See [web UI and server](docs/web.md)
 
 ## Benchmarks
 
-Measured on an Intel Core i7-12700 with 16 GB of memory. Full tables, the method and the commands to reproduce them are in [docs/benchmarks.md](docs/benchmarks.md).
+The speeds are from version 0.1.0 on an Intel Core i7-12700 with 16 GB of memory. The engine has become faster since. Full tables, the method and the commands to reproduce them are in [docs/benchmarks.md](docs/benchmarks.md).
 
 | | Result |
 | --- | --- |
-| Bench, depth 10, 12 positions, 1 thread | 6,186,314 nodes in 13.9 s, 445,604 nodes per second |
+| Bench signature now, depth 10, 12 positions | 825,172 nodes |
+| Bench in version 0.1.0, 1 thread | 6,186,314 nodes in 13.9 s, 445,604 nodes per second |
 | Perft (start position, Kiwipete, position 3) | 6.1, 7.8 and 6.2 million nodes per second |
 | Search speed with 1, 2, 4 and 8 threads | 0.54, 1.04, 2.06 and 3.79 million nodes per second |
 | Self-play, each extra ply of depth | +137 to +280 Elo over four matches of 24 games |
@@ -96,27 +100,20 @@ Measured on an Intel Core i7-12700 with 16 GB of memory. Full tables, the method
 
 ### Engine strength
 
-Vajra 0.1.0 was tested against Stockfish configured at 2700 Elo in a 400-game engine-vs-engine match.
+**2750 ± 24 Elo** (95% margin), from 864 games against Stockfish 19 at six strength settings, played on 2026-12-27:
 
-| | Result |
-| --- | ---: |
-| Games | 400 |
-| Stockfish score | 74% |
-| Vajra score | 27% |
-| Draws | 14% |
-| Estimated Vajra rating | **2512 Elo** |
-| BayesElo uncertainty | +17 / -16 |
+| Opponent | Games | Won | Drawn | Lost | Score |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stockfish at 2500 | 144 | 110 | 7 | 27 | 78.8% |
+| Stockfish at 2600 | 144 | 92 | 10 | 42 | 67.4% |
+| Stockfish at 2700 | 144 | 78 | 18 | 48 | 60.4% |
+| Stockfish at 2800 | 144 | 54 | 19 | 71 | 44.1% |
+| Stockfish at 2900 | 144 | 31 | 27 | 86 | 30.9% |
+| Stockfish at 3000 | 144 | 11 | 30 | 103 | 18.1% |
 
-The rating is a **test-specific estimate against Stockfish configured at 2700**, not a FIDE rating.
+Conditions: commit `2de6db5`, one thread and 256 MB of hash for each engine, 120 seconds + 1 second a move, generated openings played with both colours, no adjudication, on GitHub's machines. The "Vajra vs Stockfish Strength Ladder" workflow repeats it.
 
-The 400 games were split into two 200-game tournaments using the same configuration. The individual estimates were 2490 and 2535 Elo, a 45 Elo difference between runs. The combined 400-game result was 2512 Elo.
-
-### How strong is it?
-
-Vajra 0.1.0 currently measures at approximately **2510 Elo** against Stockfish configured at 2700 under the tournament conditions used for this test.
-
-The engine should not be interpreted as having a universal 2512 Elo rating. Engine ratings depend on the opponent, time control, hardware, configuration, opening selection and tournament conditions.
-
+This is an estimate on the scale of Stockfish's strength settings, not a FIDE or rating list number. The margin covers luck only, not errors in those settings or the effect of the hardware. An earlier test of Vajra 0.1.0 gave 2512 under other conditions, so the two are not directly comparable.
 You can measure the effect of any change yourself:
 
 ```sh
