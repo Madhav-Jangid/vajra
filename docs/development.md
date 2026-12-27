@@ -95,7 +95,7 @@ go run ./cmd/tune fit -data 'games-*.gz'
 
 One process plays one game at a time, so start several with different seeds. One position in twenty is held back from the fit, and the new weights are written only if they predict those better too.
 
-The "Tune evaluation" workflow does this on ten machines, then plays the tuned engine against an older commit. Its artifact `tuned` holds the new `weights.go`. Commit the file only if the match shows a gain. The games can then be played again with the stronger engine.
+The "Tune evaluation" workflow does this on ten machines, then plays the tuned engine against an older commit. Its artifact `tuned` holds the new `weights.go`. Commit the file only if the match shows a gain. To fit again without playing new games, set `data_run` to the number of an earlier run. The games can then be played again with the stronger engine.
 
 After adding a term, add its weights to the constants and to `weightGroups` in `terms.go`, and to `weights.go` in the same place.
 

@@ -12,6 +12,9 @@ on:
       nodes:
         description: "Nodes for each move"
         default: "5000"
+      data_run:
+        description: "Use the games of this earlier run (the number in its address) instead of playing new ones"
+        default: ""
       epochs:
         description: "Passes over the data (50 for a quick trial)"
         default: "1000"
@@ -24,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # to fetch the games of an earlier run
 
 defaults:
   run:
@@ -31,6 +35,7 @@ defaults:
 
 jobs:
   games:
+    if: ${{ inputs.data_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     strategy:
@@ -80,6 +85,8 @@ jobs:
           pattern: games-*
           path: games
           merge-multiple: true
+          run-id: ${{ inputs.data_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Fit
         run: |
           go run ./cmd/tune fit -data 'games/*.gz' -epochs "$EPOCHS" | tee fit.txt

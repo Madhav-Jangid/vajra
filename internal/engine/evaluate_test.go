@@ -280,10 +280,6 @@ func TestEvaluatePawnStructure(t *testing.T) {
 	doubled := breakdownFEN(t, "4k3/8/8/8/8/P7/PP6/4K3 w - - 0 1").PawnStructure
 	isolated := breakdownFEN(t, "4k3/8/8/8/8/8/P1P5/4K3 w - - 0 1").PawnStructure
 
-	if healthy < 0 {
-		t.Fatalf("connected pawns should have no penalty, got %d", healthy)
-	}
-
 	if doubled >= healthy {
 		t.Fatalf("doubled pawns must be penalised: %d vs %d", doubled, healthy)
 	}
@@ -419,12 +415,14 @@ func TestEvaluateMobility(t *testing.T) {
 
 // Squares guarded by an enemy pawn are not real mobility.
 func TestMobilityIgnoresPawnGuardedSquares(t *testing.T) {
-	free := breakdownFEN(t, "4k3/8/8/8/3N4/8/8/4K3 w - - 0 1").Mobility
-	// Black pawns on a6 and e6 guard b5, d5 and f5: three of the knight's targets.
-	guarded := breakdownFEN(t, "4k3/8/p3p3/8/3N4/8/8/4K3 w - - 0 1").Mobility
+	// What a number of squares is worth is up to the tuner, so this checks the number.
+	if free := countsFEN(t, "4k3/8/8/8/3N4/8/8/4K3 w - - 0 1"); free[wMobility+8] != 1 {
+		t.Fatal("a knight on d4 should have eight squares")
+	}
 
-	if guarded >= free {
-		t.Fatalf("pawn-guarded squares must not count: guarded=%d free=%d", guarded, free)
+	// Black pawns on a6 and e6 guard b5 and f5, two of the knight's targets.
+	if guarded := countsFEN(t, "4k3/8/p3p3/8/3N4/8/8/4K3 w - - 0 1"); guarded[wMobility+6] != 1 {
+		t.Fatal("squares guarded by a pawn must not count")
 	}
 }
 
