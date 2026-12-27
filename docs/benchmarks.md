@@ -116,7 +116,15 @@ The third step searches far fewer moves, and it uses the clock better. Each feat
 | Check extension | 2+0.02 | 348 | -60 ± 30 | removed |
 | All kept changes and the null-move one, against the build before them | 10+0.1 | 82 | +260 ± 90 | accepted |
 
-The bench signature is now **825,172**.
+The bench signature after these changes was 825,172.
+
+## Evaluation tuning
+
+The evaluation became one table of weights with several new terms, and the weights were fitted to 163,000 games of the engine against itself (3.4 million positions, 5,000 nodes a move). The error of the predicted result on positions held back from the fit fell from 0.03318 to 0.03083.
+
+On a GitHub runner at 4 seconds + 0.04 seconds a move, the tuned engine beat the version before it (`ba09925`) by **+209 ± 68** Elo in 104 games (+67 =26 −11), where the sequential test stopped. A match that stops early on a good result tends to overstate the gain, and games against an earlier version of the same engine do so too.
+
+The bench signature is now **799,181**.
 
 ## Multi-threaded search
 
