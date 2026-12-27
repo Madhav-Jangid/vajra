@@ -1,0 +1,12 @@
+# Runs the Lichess bot on Render, always online. See docs/lichess.md.
+services:
+  - type: worker
+    name: vajra-lichess-bot
+    runtime: docker
+    plan: 0.5c-512mb # the smallest one for workers, not free
+    dockerfilePath: ./lichess/Dockerfile
+    # Deploying restarts the bot, also during a game, so do it by hand.
+    autoDeployTrigger: "off"
+    envVars:
+      - key: LICHESS_BOT_TOKEN
+        sync: false # Render asks for it, so it is never in the repository

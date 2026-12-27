@@ -68,6 +68,31 @@ jobs:
           name: bench
           path: bench.txt
 
+  # Builds the Lichess bot, loads its settings and has the engine play a move, all
+  # without going online. Memory is limited to what the server has.
+  lichess:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f lichess/Dockerfile -t vajra-bot .
+      - name: Check settings and engine
+        run: |
+          docker run --rm -i --memory 512m --cpus 0.5 -e LICHESS_BOT_TOKEN=dummy vajra-bot python - <<'EOF'
+          import sys
+          sys.path.insert(0, ".")
+          import chess, chess.engine
+          import lib.lichess_bot
+          from lib.config import load_config
+
+          config = load_config("config.yml")
+          assert config.token == "dummy"
+
+          engine = chess.engine.SimpleEngine.popen_uci("engines/vajra")
+          engine.configure({name: getattr(config.engine.uci_options, name) for name in ("Threads", "Hash", "Move Overhead")})
+          print(engine.play(chess.Board(), chess.engine.Limit(time=5)).move)
+          engine.quit()
+          EOF
+
   web:
     runs-on: ubuntu-latest
     defaults:
