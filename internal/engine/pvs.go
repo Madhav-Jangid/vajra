@@ -22,27 +22,7 @@ func lmrReduction(index, childDepth int, quiet bool) int {
 		return 0
 	}
 
-	if expLMR {
-		r := lmrTable[min(childDepth, 63)][min(index, 63)]
-
-		return min(r, childDepth-1)
-	}
-
-	r := 1
-
-	if index >= 2*lmrFullMoves && childDepth >= 4 {
-		r = 2
-	}
-
-	if index >= 12 && childDepth >= 6 {
-		r = 3
-	}
-
-	if index >= 20 && childDepth >= 8 {
-		r = 4
-	}
-
-	return min(r, childDepth-1)
+	return min(lmrTable[min(childDepth, 63)][min(index, 63)], childDepth-1)
 }
 
 // lmrTable holds reductions by child depth and move index.
@@ -126,12 +106,12 @@ func searchMove(
 				reduce--
 			}
 
-			if expLMR && reduce > 0 && state != nil {
+			if reduce > 0 && state != nil {
 				if beta-alpha == 1 {
 					reduce++
 				}
 
-				reduce -= state.quietScore(p.SideToMove, move, ply-1) / 500
+				reduce -= state.history.get(p.SideToMove, move) / 500
 				reduce = min(max(reduce, 0), depth-1)
 
 				// Near the leaves a ply is most of what is left.

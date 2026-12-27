@@ -31,13 +31,39 @@ func (h *HistoryTable) penalize(color chess.Color, m chess.Move, depth int) {
 func (h *HistoryTable) add(color chess.Color, m chess.Move, bonus int) {
 	s := &h.scores[color][m.From][m.To]
 
-	if !expMalus {
-		*s = min(*s+bonus, maxHistory)
+	*s = towards(*s, bonus)
+}
 
-		return
+func towards(score, bonus int) int {
+	return score + bonus - score*absInt(bonus)/maxHistory
+}
+
+// CaptureTable is the history of captures: moving piece, target, captured piece.
+type CaptureTable [13][64][13]int
+
+// learn updates the histories after best caused a cutoff. The moves tried before
+// it did not, so they count for less next time.
+func (s *SearchState) learn(color chess.Color, best chess.Move, tried []chess.Move, depth int) {
+	bonus := min(depth*depth, maxHistory)
+
+	learnCapture := func(m chess.Move, bonus int) {
+		e := &s.captures[m.Piece][m.To][m.Captured]
+		*e = towards(*e, bonus)
 	}
 
-	*s += bonus - *s*absInt(bonus)/maxHistory
+	if isQuiet(best) {
+		s.history.update(color, best, depth)
+	} else {
+		learnCapture(best, bonus)
+	}
+
+	for _, m := range tried {
+		if !isQuiet(m) {
+			learnCapture(m, -bonus)
+		} else if isQuiet(best) {
+			s.history.penalize(color, m, depth)
+		}
+	}
 }
 
 func isQuiet(m chess.Move) bool {
@@ -136,8 +162,8 @@ func (s *SearchState) moveScore(m chess.Move, color chess.Color, ply int) int {
 	if !isQuiet(m) {
 		score := captureOffset + moveScore(m)
 
-		if expCaptures && UseLMR && m.Flags&chess.Promotion == 0 {
-			score = max(score+s.captureScore(m)*4/5, captureOffset)
+		if UseLMR && m.Flags&chess.Promotion == 0 {
+			score = max(score+s.captures[m.Piece][m.To][m.Captured]*4/5, captureOffset)
 		}
 
 		return score
@@ -152,7 +178,7 @@ func (s *SearchState) moveScore(m chess.Move, color chess.Color, ply int) int {
 	}
 
 	if UseHistory {
-		score += s.quietScore(color, m, ply)
+		score += s.history.get(color, m)
 	}
 
 	return score

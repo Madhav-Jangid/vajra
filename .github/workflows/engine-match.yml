@@ -1,17 +1,17 @@
 name: Engine feature matches
 
-# Tests search features that are still switched off (internal/engine/experiment.go):
-# each one plays a match against the same engine without it. All results end up in
-# the artifact "feature-results" and in the summary of the "results" job.
+# Plays the engine against itself without a feature (see the switches in
+# internal/engine/experiment.go) or against an older version. All results end up
+# in the artifact "feature-results" and in the summary of the "results" job.
 on:
   workflow_dispatch:
     inputs:
       pairs:
-        description: "Most game pairs per feature (10 for a quick trial)"
-        default: "1500"
+        description: "Most game pairs per match (10 for a quick trial, empty: as listed below)"
+        default: ""
       tc:
-        description: "Time control, seconds + increment"
-        default: "2+0.02"
+        description: "Time control, seconds + increment (empty: as listed below)"
+        default: ""
   push:
     branches: [main]
     paths: [internal/engine/experiment.go]
@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       matrix:
         # 0 stands for none.
-        features: ["0", bcde, bcdefghijkl, abcdefghijklm]
+        features: ["0", "n", "t"]
     env:
       FEATURES: ${{ matrix.features }}
     steps:
@@ -48,6 +48,7 @@ jobs:
         run: |
           mkdir -p results
           go run -ldflags "-X vajra/internal/engine.experiment=$FEATURES" ./cmd/uci bench | tee "results/bench-$FEATURES.txt"
+          echo "::notice title=bench $FEATURES::$(tail -3 "results/bench-$FEATURES.txt" | tr "\n" " ")"
       - name: Test
         run: |
           go test -count=1 -timeout 30m -ldflags "-X vajra/internal/engine.experiment=$FEATURES" \
@@ -72,33 +73,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The first four build on each other.
-          - { name: history-penalties, new: b, old: "0" }
-          - { name: late-move-reductions, new: bc, old: b }
-          - { name: null-move, new: bcd, old: bc }
-          - { name: pruning, new: bcde, old: bcd }
-          # The others are added to those one at a time.
-          - { name: check-extension, new: bcdea, old: bcde }
-          - { name: internal-reduction, new: bcdef, old: bcde }
-          - { name: aspiration, new: bcdeg, old: bcde }
-          - { name: time-management, new: bcdeh, old: bcde }
-          - { name: capture-history, new: bcdei, old: bcde }
-          - { name: continuation-history, new: bcdej, old: bcde }
-          - { name: singular-extension, new: bcdek, old: bcde }
-          - { name: correction-history, new: bcdel, old: bcde }
-          - { name: thread-voting, new: bcdem, old: bcde, threads: 2 }
-          # Everything together against the engine as it is now.
-          - { name: core-four, new: bcde, old: "0" }
-          - { name: all, new: bcdefghijkl, old: "0" }
+          # The whole of Stage 3 against the last version before it, in slower games.
+          - { name: stage-3-slow, new: "0", old: "0", old_ref: "18e6e6c", tc: 10+0.1, pairs: 400 }
+          # Time management gained surprisingly much in fast games: does it hold?
+          - { name: time-management-slow, new: "0", old: "t", tc: 10+0.1, pairs: 400 }
+          # Rejected on their own, but pruning was measured together with them.
+          - { name: null-move, new: "0", old: "n", tc: 4+0.04, pairs: 1000 }
     env:
       NAME: ${{ matrix.name }}
       NEW: ${{ matrix.new }}
       OLD: ${{ matrix.old }}
+      OLD_REF: ${{ matrix.old_ref || 'HEAD' }}
       THREADS: ${{ matrix.threads || 1 }}
-      PAIRS: ${{ inputs.pairs || '1500' }}
-      TC: ${{ inputs.tc || '2+0.02' }}
+      PAIRS: ${{ inputs.pairs || matrix.pairs }}
+      TC: ${{ inputs.tc || matrix.tc }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -107,12 +99,13 @@ jobs:
           mkdir -p results
           go build -o match ./cmd/match
           go build -ldflags "-X vajra/internal/engine.experiment=$NEW" -o new ./cmd/uci
-          go build -ldflags "-X vajra/internal/engine.experiment=$OLD" -o old ./cmd/uci
+          git worktree add --detach "$RUNNER_TEMP/old" "$OLD_REF"
+          (cd "$RUNNER_TEMP/old" && go build -ldflags "-X vajra/internal/engine.experiment=$OLD" -o "$GITHUB_WORKSPACE/old" ./cmd/uci)
       # A runner has two real cores, so two threads leave room for one game only.
       - name: Play
         run: |
           {
-            echo "$NAME: features $NEW against $OLD, $TC, $THREADS thread(s)"
+            echo "$NAME: switches $NEW against $OLD at $OLD_REF, $TC, $THREADS thread(s)"
             ./match -engine-a "$PWD/new" -engine-b "$PWD/old" -tc "$TC" -pairs "$PAIRS" \
               -concurrency "$((2 / THREADS))" -seed 41 -sprt 0,10 \
               -options "Hash=16,Move Overhead=20,Threads=$THREADS"
