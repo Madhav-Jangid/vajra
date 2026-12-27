@@ -33,7 +33,7 @@ max_takebacks_accepted: 0
 quit_after_all_games_finish: true # Ctrl+C lets the current game finish
 
 correspondence:
-  move_time: 60
+  move_time: 5 # seconds a move in games without a clock
   checkin_period: 300
   disconnect_time: 150
   ponder: false
