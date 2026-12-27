@@ -1,92 +1,36 @@
-name: Engine feature matches
+name: Engine match
 
-# Plays the engine against itself without a feature (see the switches in
-# internal/engine/experiment.go) or against an older version. All results end up
-# in the artifact "feature-results" and in the summary of the "results" job.
+# Plays this version of the engine against an older one, and stops once it is clear
+# whether it is stronger. The result is in the run's summary and in the artifact
+# "match". CI runs the tests.
 on:
   workflow_dispatch:
     inputs:
+      old_ref:
+        description: "Commit or tag to play against"
+        required: true
       pairs:
-        description: "Most game pairs per match (10 for a quick trial, empty: as listed below)"
-        default: ""
+        description: "Most game pairs (10 for a quick trial)"
+        default: "1000"
       tc:
-        description: "Time control, seconds + increment (empty: as listed below)"
-        default: ""
-  push:
-    branches: [main]
-    paths: [internal/engine/experiment.go]
+        description: "Time control, seconds + increment"
+        default: "4+0.04"
 
 permissions:
   contents: read
-
-concurrency:
-  group: engine-match-${{ github.ref }}
-  cancel-in-progress: true
 
 defaults:
   run:
     shell: bash # stops on errors inside pipes too
 
 jobs:
-  test:
-    name: tests, features "${{ matrix.features }}"
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        # 0 stands for none.
-        features: ["0", "n", "t"]
-    env:
-      FEATURES: ${{ matrix.features }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Bench
-        run: |
-          mkdir -p results
-          go run -ldflags "-X vajra/internal/engine.experiment=$FEATURES" ./cmd/uci bench | tee "results/bench-$FEATURES.txt"
-          echo "::notice title=bench $FEATURES::$(tail -3 "results/bench-$FEATURES.txt" | tr "\n" " ")"
-      - name: Test
-        run: |
-          go test -count=1 -timeout 30m -ldflags "-X vajra/internal/engine.experiment=$FEATURES" \
-            ./cmd/... ./internal/... 2>&1 | tee "results/tests-$FEATURES.txt"
-      - name: Report failures
-        if: failure()
-        run: |
-          grep -E '^ *--- FAIL|_test\.go:' "results/tests-$FEATURES.txt" | head -9 | while read -r line; do
-            echo "::error title=features $FEATURES::$line"
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: part-tests-${{ matrix.features }}
-          path: results
-
   match:
-    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The whole of Stage 3 against the last version before it, in slower games.
-          - { name: stage-3-slow, new: "0", old: "0", old_ref: "18e6e6c", tc: 10+0.1, pairs: 400 }
-          # Time management gained surprisingly much in fast games: does it hold?
-          - { name: time-management-slow, new: "0", old: "t", tc: 10+0.1, pairs: 400 }
-          # Rejected on their own, but pruning was measured together with them.
-          - { name: null-move, new: "0", old: "n", tc: 4+0.04, pairs: 1000 }
     env:
-      NAME: ${{ matrix.name }}
-      NEW: ${{ matrix.new }}
-      OLD: ${{ matrix.old }}
-      OLD_REF: ${{ matrix.old_ref || 'HEAD' }}
-      THREADS: ${{ matrix.threads || 1 }}
-      PAIRS: ${{ inputs.pairs || matrix.pairs }}
-      TC: ${{ inputs.tc || matrix.tc }}
+      OLD_REF: ${{ inputs.old_ref }}
+      PAIRS: ${{ inputs.pairs }}
+      TC: ${{ inputs.tc }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,54 +40,31 @@ jobs:
           go-version-file: go.mod
       - name: Build
         run: |
-          mkdir -p results
           go build -o match ./cmd/match
-          go build -ldflags "-X vajra/internal/engine.experiment=$NEW" -o new ./cmd/uci
+          go build -o new ./cmd/uci
           git worktree add --detach "$RUNNER_TEMP/old" "$OLD_REF"
-          (cd "$RUNNER_TEMP/old" && go build -ldflags "-X vajra/internal/engine.experiment=$OLD" -o "$GITHUB_WORKSPACE/old" ./cmd/uci)
-      # A runner has two real cores, so two threads leave room for one game only.
+          (cd "$RUNNER_TEMP/old" && go build -o "$GITHUB_WORKSPACE/old" ./cmd/uci)
+      # A runner has two real cores.
       - name: Play
         run: |
           {
-            echo "$NAME: switches $NEW against $OLD at $OLD_REF, $TC, $THREADS thread(s)"
+            echo "$(git rev-parse --short HEAD) against $OLD_REF at $TC"
             ./match -engine-a "$PWD/new" -engine-b "$PWD/old" -tc "$TC" -pairs "$PAIRS" \
-              -concurrency "$((2 / THREADS))" -seed 41 -sprt 0,10 \
-              -options "Hash=16,Move Overhead=20,Threads=$THREADS"
-          } 2>&1 | tee "results/match-$NAME.txt"
+              -concurrency 2 -seed 41 -sprt 0,10 -options "Hash=16,Move Overhead=20"
+          } 2>&1 | tee match.txt
       - name: Report
         if: always()
         run: |
-          score=$(grep '^games' "results/match-$NAME.txt" | tail -1 || true)
-          verdict=$(grep '^verdict' "results/match-$NAME.txt" || echo "no verdict")
-          echo "::notice title=$NAME::$score | $verdict"
-          echo "| $NAME | $score | $verdict |" > "results/row-$NAME.md"
+          {
+            head -1 match.txt
+            echo
+            grep '^games' match.txt | tail -1
+            echo
+            grep '^verdict' match.txt || echo "no verdict"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: part-match-${{ matrix.name }}
-          path: results
-
-  results:
-    needs: [test, match]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: part-*
-          path: results
-          merge-multiple: true
-      - name: Collect
-        run: |
-          {
-            echo '| Feature | Result | Verdict |'
-            echo '| --- | --- | --- |'
-            cat results/row-*.md
-          } > results/summary.md
-          rm results/row-*.md
-          cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: feature-results
-          path: results
+          name: match
+          path: match.txt
           retention-days: 90

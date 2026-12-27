@@ -102,7 +102,12 @@ limit = spare / movestogo + increment * 3/4     (movestogo defaults to 30)
 limit = min(limit, spare)
 ```
 
-Iterative deepening also refuses to start a new depth once two thirds of `limit` has been used, because a depth that cannot finish is wasted time.
+`limit` is a target. No new depth starts after
+
+- 100% of `limit` when the best move has just changed, falling by 10% for each depth that confirms it, down to 40%
+- up to twice that when the score has just dropped, by 60 centipawns or more for the full amount
+
+A depth that has started may go on until the hard limit: four times `limit`, but no more than a third of the time left, or `limit` itself if that is larger. With `movetime` the time given is the hard limit, and no new depth starts after two thirds of it.
 
 ## Opening book
 

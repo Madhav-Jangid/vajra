@@ -83,7 +83,7 @@ A `GOAMD64=v3` build was no faster than the default one.
 
 ### Search and hash table changes
 
-The next step changed how the engine searches, so the bench signature is now **6,712,810**. Each change was played against the build before it with `cmd/match` at 0.5 seconds + 0.005 seconds a move (2026-12-27, AMD Ryzen 5 5600H, 5 games at a time):
+The next step changed how the engine searches, so the bench signature became 6,712,810. Each change was played against the build before it with `cmd/match` at 0.5 seconds + 0.005 seconds a move (2026-12-27, AMD Ryzen 5 5600H, 5 games at a time):
 
 | Change | Games | Elo difference | Verdict |
 | --- | --- | --- | --- |
@@ -94,6 +94,30 @@ The next step changed how the engine searches, so the bench signature is now **6
 | All four against the build before them | 48 | +267 ± 115 | accepted |
 
 Matches that stop as soon as they are decided overstate the difference, and so does self-play at very short time controls. These figures say which build is stronger, not what rating it has.
+
+### Selective search changes
+
+The third step searches far fewer moves, and it uses the clock better. Each feature was played on GitHub's machines against the same engine without it, two games at a time (2026-12-27). The time control is in seconds + increment.
+
+| Change | Time control | Games | Elo difference | Verdict |
+| --- | --- | --- | --- | --- |
+| Pruning near the leaves | 2+0.02 | 288 | +85 ± 34 | kept |
+| Time management | 10+0.1 | 236 | +79 ± 32 | kept |
+| Internal iterative reduction | 2+0.02 | 2,050 | +17 ± 12 | kept |
+| Capture history | 2+0.02 | 2,122 | +17 ± 12 | kept |
+| Aspiration window of 25 instead of 50 | 2+0.02 | 3,000 | +11 ± 10 | undecided, kept |
+| History penalties | 2+0.02 | 3,000 | +6 ± 10 | undecided, kept |
+| Logarithmic late move reductions | 2+0.02 | 3,000 | -1 ± 10 | undecided, kept |
+| Singular extension | 2+0.02 | 3,000 | +4 ± 10 | undecided, removed |
+| Voting between threads | 2+0.02 | 1,876 | -7 ± 13 | removed |
+| Correction history | 2+0.02 | 1,340 | -13 ± 15 | removed |
+| Larger null-move reduction, wider reverse futility | 4+0.04 | 1,082 | -16 ± 17 | removed |
+| Continuation history | 2+0.02 | 642 | -32 ± 22 | removed |
+| Check extension | 2+0.02 | 348 | -60 ± 30 | removed |
+| All kept changes and the null-move one, against the build before them | 10+0.1 | 82 | +260 ± 90 | accepted |
+
+The bench signature is now **825,172**.
+
 ## Multi-threaded search
 
 Each row searches three positions (start, Kiwipete and an Italian game middlegame) for 5 seconds each and reports the reported speed (nodes from all threads) and the depth reached.

@@ -319,7 +319,7 @@ func (e *Engine) startSearch(g GoArgs) {
 	engine.ClearStop()
 	engine.NodeLimit = g.Nodes
 
-	if !engine.StageTwoTime && limit > 0 && g.MoveTime == 0 {
+	if limit > 0 && g.MoveTime == 0 {
 		engine.SoftLimit = limit
 		limit = hardLimit(g, pos.SideToMove, e.overhead, limit)
 	}

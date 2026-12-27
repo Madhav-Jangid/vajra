@@ -58,26 +58,28 @@ The search is a negamax alpha-beta search driven by iterative deepening. Scores 
 | Technique | What it does here |
 | --- | --- |
 | Iterative deepening | Searches depth 1, 2, 3 and so on. Each completed depth feeds the next one its best move. A search can stop at any moment and still return the best move so far. |
-| Aspiration windows | From depth 4, searches a narrow window around the previous score (50 centipawns) and widens it on a fail high or low. |
+| Aspiration windows | From depth 4, searches a narrow window around the previous score (25 centipawns) and widens it on a fail high or low. |
 | Principal variation search | The first move gets a full window. Later moves are searched with a zero-width window and re-searched only if they beat alpha. |
 | Transposition table | 64 MB by default. Stores score, bound type, depth and best move in 16 bytes, four entries to a bucket. Entries survive from move to move and carry an age, and the shallowest and oldest are replaced first. Positions that differ only in the halfmove clock share an entry until the clock reaches 60. |
 | Null-move pruning | At depth 3 and above, when the side to move has at least two non-pawn pieces and is not in check, passes the move with a reduction of 2 (3 from depth 6). |
 | Reverse futility pruning | At depth 3 and below, returns early when the static evaluation is more than 120 centipawns per remaining depth above beta. |
-| Late move reductions | The first four moves are searched at full depth. Later quiet moves that do not give check are searched 1 to 2 plies shallower and verified at full depth if they look promising. |
+| Late move reductions | The first four moves are searched at full depth. Later quiet moves that do not give check are searched shallower, by more the deeper the search and the later the move, and by less if the move has a good history. They are verified at full depth if they look promising. |
+| Pruning near the leaves | Outside the principal variation, skips moves that are very unlikely to help: late quiet moves up to depth 4, quiet moves when the static evaluation is far below alpha up to depth 6, and moves that lose too much material by static exchange evaluation. Moves that give check are never skipped. |
+| Internal iterative reduction | From depth 5, searches one ply shallower when the transposition table has no best move for the position. |
 | Quiescence search | Resolves captures and promotions at the horizon, with stand-pat, delta pruning (200 centipawns) and static exchange evaluation to skip losing captures. A side in check searches every legal answer instead. Results go through the transposition table. |
 | Draw detection | Repetition (using the game history sent by the GUI), the fifty-move rule and insufficient material. |
 
-Reverse futility, null-move pruning, late move reductions and the quiescence pruning are controlled by one switch (`UseLMR`). The tests switch it off wherever they need an exact, unpruned score to compare against.
+Reverse futility, null-move pruning, late move reductions, internal iterative reduction, the pruning near the leaves and the quiescence pruning are controlled by one switch (`UseLMR`). The tests switch it off wherever they need an exact, unpruned score to compare against.
 
 ### Move ordering
 
 Moves are tried in this order:
 
 1. The best move from the transposition table.
-2. Captures and promotions that do not lose material, by victim value minus attacker value (most valuable victim, least valuable attacker).
+2. Captures and promotions that do not lose material, by victim value minus attacker value (most valuable victim, least valuable attacker), adjusted by how well the same capture did before.
 3. Killer moves: two quiet moves per ply that recently caused a beta cutoff.
 4. The countermove: the quiet move that last refuted the opponent's previous move.
-5. Quiet moves by history score, which counts how often a move caused a cutoff (capped so history never outranks a strong capture).
+5. Quiet moves by history score, which rises when a move causes a cutoff and falls when it was tried in vain before the one that did (capped so history never outranks a strong capture).
 6. Captures that lose material by static exchange evaluation.
 
 The next move is selected only when it is needed, because most nodes are cut off after a few moves.
@@ -118,4 +120,4 @@ A plain text file with one game line per row, each a sequence of moves in UCI no
 
 The command loop reads lines, parses them into commands and runs them. A search runs on its own goroutine so `stop`, `isready` and `quit` are answered while it works. A `go` with a limit finishes before the next `position` or `go` is handled. An infinite search waits for `stop` before it reports `bestmove`, as the protocol requires.
 
-Time management gives each move about one thirtieth of the time left (or the time left divided by `movestogo`) plus three quarters of the increment, minus a configurable move overhead, and never more than the time left. Iterative deepening does not start a new depth once two thirds of the move's time is gone.
+Time management gives each move about one thirtieth of the time left (or the time left divided by `movestogo`) plus three quarters of the increment, minus a configurable move overhead, and never more than the time left. That is a target: see [time management](uci.md#time-management) for when the engine thinks longer or stops early.

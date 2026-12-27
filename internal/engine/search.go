@@ -432,19 +432,7 @@ func negamaxSearch(
 
 	improving := state.noteEval(ply, staticEval, inCheck)
 
-	if !stageTwoNull {
-		// So far above beta that the opponent will hardly catch up. With only one
-		// piece left, having to move can be a disadvantage, so be careful there.
-		margin := 90 * depth
-		if improving {
-			margin -= 60
-		}
-
-		if UseLMR && !inCheck && !pv && depth <= 7 && absInt(beta) < MateScore-1000 &&
-			nonPawnPieceCount(p, p.SideToMove) >= 2 && staticEval-margin >= beta {
-			return staticEval - margin, true
-		}
-	} else if UseLMR && !inCheck && depth <= 3 && absInt(beta) < MateScore-1000 && nonPawnPieceCount(p, p.SideToMove) > 0 {
+	if UseLMR && !inCheck && depth <= 3 && absInt(beta) < MateScore-1000 && nonPawnPieceCount(p, p.SideToMove) > 0 {
 		if staticEval-120*depth >= beta {
 			return staticEval - 120*depth, true
 		}
@@ -456,9 +444,6 @@ func negamaxSearch(
 		r := 2
 		if depth >= 6 {
 			r = 3
-		}
-		if !stageTwoNull {
-			r = 2 + depth/4 + min((staticEval-beta)/200, 3)
 		}
 		savedEP := p.EnPassant
 		p.EnPassant = -1
