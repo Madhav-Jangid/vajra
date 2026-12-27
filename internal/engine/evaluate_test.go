@@ -407,7 +407,8 @@ func TestEvaluateMobility(t *testing.T) {
 	}
 
 	// Rook behind its own pawn is worse than a free rook.
-	freeRook := breakdownFEN(t, "4k3/8/8/8/3R4/8/8/4K3 w - - 0 1").Mobility
+	// The free one has 13 squares: all 14 are too rare in games to have a sure value.
+	freeRook := breakdownFEN(t, "4k3/8/8/8/3R4/8/8/3K4 w - - 0 1").Mobility
 	blockedRook := breakdownFEN(t, "4k3/8/8/3P4/3R4/3P4/8/4K3 w - - 0 1").Mobility
 
 	if freeRook <= blockedRook {

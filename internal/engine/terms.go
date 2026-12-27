@@ -100,6 +100,21 @@ func MiddlegameOnly(weight int) bool {
 	return weight >= wShieldNear && weight <= wKingOpenFile
 }
 
+// FollowsOn reports whether a weight is the next step of the one before it: the same
+// piece with one more square to go to. Steps that no piece can reach are left out.
+func FollowsOn(weight int) bool {
+	i := weight - wMobility
+
+	if i < 0 || i >= 4*mobilityRange {
+		return false
+	}
+
+	most := [4]int{8, 13, 14, 27}
+	squares := i % mobilityRange
+
+	return squares > 0 && squares <= most[i/mobilityRange]
+}
+
 // WriteWeights writes a weight table as the source file weights.go.
 func WriteWeights(out io.Writer, values [NumWeights][2]int) error {
 	text := "package engine\n\n" +

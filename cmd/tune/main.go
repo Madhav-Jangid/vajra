@@ -87,6 +87,7 @@ func fit(args []string) error {
 	rate := flags.Float64("rate", 2, "first step size in centipawns")
 	blend := flags.Float64("blend", 0.5, "weight of the game result against the search score, 0 to 1")
 	pull := flags.Float64("pull", 1e-10, "how firmly rarely used weights stay where they are")
+	smooth := flags.Float64("smooth", 1e-9, "how firmly neighbouring steps of a mobility table hold together")
 	_ = flags.Parse(args)
 
 	paths, err := filepath.Glob(*data)
@@ -104,7 +105,7 @@ func fit(args []string) error {
 	}
 
 	weights, report, err := tune.Fit(parts, engine.Weights(), tune.FitOptions{
-		Epochs: *epochs, Rate: *rate, Blend: *blend, Pull: *pull,
+		Epochs: *epochs, Rate: *rate, Blend: *blend, Pull: *pull, Smooth: *smooth,
 		Log: func(format string, args ...any) { fmt.Printf(format, args...) },
 	})
 	if err != nil {

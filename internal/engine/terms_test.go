@@ -168,3 +168,21 @@ func TestTermsAreCounted(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowsOnCoversTheMobilityTables(t *testing.T) {
+	steps := 0
+
+	for w := 0; w < NumWeights; w++ {
+		if FollowsOn(w) {
+			steps++
+		}
+	}
+
+	if steps != 8+13+14+27 {
+		t.Fatalf("%d steps", steps)
+	}
+
+	if FollowsOn(wMobility) || !FollowsOn(wMobility+8) || FollowsOn(wMobility+9) || FollowsOn(wMobility+mobilityRange) {
+		t.Fatal("a table starts at no squares and ends at the most its piece can reach")
+	}
+}

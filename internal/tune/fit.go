@@ -15,6 +15,7 @@ type FitOptions struct {
 	Rate   float64 // first step size in centipawns; it falls to a hundredth
 	Blend  float64 // how much the game result counts, the rest being the search score
 	Pull   float64 // holds weights near their start when few positions use them
+	Smooth float64 // holds neighbouring steps of a mobility table together, likewise
 	Log    func(format string, args ...any)
 }
 
@@ -210,6 +211,8 @@ func Fit(parts []*Data, start [engine.NumWeights][2]int, opt FitOptions) ([engin
 		fix1 := 1 - math.Pow(decay1, float64(epoch))
 		fix2 := 1 - math.Pow(decay2, float64(epoch))
 
+		old := w
+
 		for i := range w {
 			for side := range w[i] {
 				if side == 1 && engine.MiddlegameOnly(i) {
@@ -217,6 +220,15 @@ func Fit(parts []*Data, start [engine.NumWeights][2]int, opt FitOptions) ([engin
 				}
 
 				g := now.grad[i][side] + 2*opt.Pull*(w[i][side]-first[i][side])
+
+				if engine.FollowsOn(i) {
+					g += 2 * opt.Smooth * (old[i][side] - old[i-1][side])
+				}
+
+				if i+1 < len(w) && engine.FollowsOn(i+1) {
+					g += 2 * opt.Smooth * (old[i][side] - old[i+1][side])
+				}
+
 				mean[i][side] = decay1*mean[i][side] + (1-decay1)*g
 				square[i][side] = decay2*square[i][side] + (1-decay2)*g*g
 
