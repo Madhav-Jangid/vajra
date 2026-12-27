@@ -51,235 +51,6 @@ func TestPieceValue(t *testing.T) {
 	}
 }
 
-func TestFlipSquare(t *testing.T) {
-	tests := []struct {
-		name string
-		in   int
-		want int
-	}{
-		{"a1 to a8", 0, 56},
-		{"b1 to b8", 1, 57},
-		{"e1 to e8", 4, 60},
-		{"h1 to h8", 7, 63},
-
-		{"a2 to a7", 8, 48},
-		{"e2 to e7", 12, 52},
-
-		{"a4 to a5", 24, 32},
-		{"e4 to e5", 28, 36},
-
-		{"h8 to h1", 63, 7},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := flipSquare(tc.in)
-
-			if got != tc.want {
-				t.Errorf(
-					"flipSquare(%d) = %d, want %d",
-					tc.in,
-					got,
-					tc.want,
-				)
-			}
-		})
-	}
-}
-
-func TestPieceSquareBonusUsesCorrectPST(t *testing.T) {
-	tests := []struct {
-		name   string
-		piece  chess.PieceType
-		color  chess.Color
-		square int
-		want   int
-	}{
-		{
-			name:   "white pawn",
-			piece:  chess.WhitePawn,
-			color:  chess.White,
-			square: 28,
-			want:   pawnPST[28],
-		},
-		{
-			name:   "black pawn mirrored",
-			piece:  chess.BlackPawn,
-			color:  chess.Black,
-			square: 36,
-			want:   pawnPST[flipSquare(36)],
-		},
-		{
-			name:   "white knight",
-			piece:  chess.WhiteKnight,
-			color:  chess.White,
-			square: 18,
-			want:   knightPST[18],
-		},
-		{
-			name:   "black knight mirrored",
-			piece:  chess.BlackKnight,
-			color:  chess.Black,
-			square: 42,
-			want:   knightPST[flipSquare(42)],
-		},
-		{
-			name:   "white bishop",
-			piece:  chess.WhiteBishop,
-			color:  chess.White,
-			square: 26,
-			want:   bishopPST[26],
-		},
-		{
-			name:   "black bishop mirrored",
-			piece:  chess.BlackBishop,
-			color:  chess.Black,
-			square: 34,
-			want:   bishopPST[flipSquare(34)],
-		},
-		{
-			name:   "white rook",
-			piece:  chess.WhiteRook,
-			color:  chess.White,
-			square: 0,
-			want:   rookPST[0],
-		},
-		{
-			name:   "black rook mirrored",
-			piece:  chess.BlackRook,
-			color:  chess.Black,
-			square: 56,
-			want:   rookPST[flipSquare(56)],
-		},
-		{
-			name:   "white queen",
-			piece:  chess.WhiteQueen,
-			color:  chess.White,
-			square: 27,
-			want:   queenPST[27],
-		},
-		{
-			name:   "black queen mirrored",
-			piece:  chess.BlackQueen,
-			color:  chess.Black,
-			square: 35,
-			want:   queenPST[flipSquare(35)],
-		},
-		{
-			name:   "white king",
-			piece:  chess.WhiteKing,
-			color:  chess.White,
-			square: 4,
-			want:   kingMGPST[4],
-		},
-		{
-			name:   "black king mirrored",
-			piece:  chess.BlackKing,
-			color:  chess.Black,
-			square: 60,
-			want:   kingMGPST[flipSquare(60)],
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := pieceSquareBonus(
-				tc.piece,
-				tc.color,
-				tc.square,
-			)
-
-			if got != tc.want {
-				t.Errorf(
-					"pieceSquareBonus(%v, %v, %d) = %d, want %d",
-					tc.piece,
-					tc.color,
-					tc.square,
-					got,
-					tc.want,
-				)
-			}
-		})
-	}
-}
-
-func TestPieceSquareBonusBlackMirrorsWhite(t *testing.T) {
-	tests := []struct {
-		name        string
-		whitePiece  chess.PieceType
-		blackPiece  chess.PieceType
-		whiteSquare int
-		blackSquare int
-	}{
-		{
-			name:        "pawn",
-			whitePiece:  chess.WhitePawn,
-			blackPiece:  chess.BlackPawn,
-			whiteSquare: 28,
-			blackSquare: 36,
-		},
-		{
-			name:        "knight",
-			whitePiece:  chess.WhiteKnight,
-			blackPiece:  chess.BlackKnight,
-			whiteSquare: 18,
-			blackSquare: 42,
-		},
-		{
-			name:        "bishop",
-			whitePiece:  chess.WhiteBishop,
-			blackPiece:  chess.BlackBishop,
-			whiteSquare: 26,
-			blackSquare: 34,
-		},
-		{
-			name:        "rook",
-			whitePiece:  chess.WhiteRook,
-			blackPiece:  chess.BlackRook,
-			whiteSquare: 0,
-			blackSquare: 56,
-		},
-		{
-			name:        "queen",
-			whitePiece:  chess.WhiteQueen,
-			blackPiece:  chess.BlackQueen,
-			whiteSquare: 27,
-			blackSquare: 35,
-		},
-		{
-			name:        "king",
-			whitePiece:  chess.WhiteKing,
-			blackPiece:  chess.BlackKing,
-			whiteSquare: 4,
-			blackSquare: 60,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			white := pieceSquareBonus(
-				tc.whitePiece,
-				chess.White,
-				tc.whiteSquare,
-			)
-
-			black := pieceSquareBonus(
-				tc.blackPiece,
-				chess.Black,
-				tc.blackSquare,
-			)
-
-			if white != black {
-				t.Errorf(
-					"white bonus = %d, black mirrored bonus = %d",
-					white,
-					black,
-				)
-			}
-		})
-	}
-}
-
 func TestEvaluateStartingPosition(t *testing.T) {
 	fen := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
@@ -509,7 +280,7 @@ func TestEvaluatePawnStructure(t *testing.T) {
 	doubled := breakdownFEN(t, "4k3/8/8/8/8/P7/PP6/4K3 w - - 0 1").PawnStructure
 	isolated := breakdownFEN(t, "4k3/8/8/8/8/8/P1P5/4K3 w - - 0 1").PawnStructure
 
-	if healthy != 0 {
+	if healthy < 0 {
 		t.Fatalf("connected pawns should have no penalty, got %d", healthy)
 	}
 
@@ -569,16 +340,6 @@ func TestEvaluateKingEndgamePST(t *testing.T) {
 
 	if walked >= castled {
 		t.Fatalf("middlegame king in the centre should score worse: castled=%d walked=%d", castled, walked)
-	}
-}
-
-func TestTaper(t *testing.T) {
-	if taper(100, 40, maxPhase) != 100 || taper(100, 40, 0) != 40 {
-		t.Fatal("taper must return the middlegame value at full phase and endgame value at zero")
-	}
-
-	if got := taper(100, 40, maxPhase/2); got != 70 {
-		t.Fatalf("taper at half phase = %d, want 70", got)
 	}
 }
 
@@ -685,51 +446,14 @@ func TestEvaluateExposedKingIsPunished(t *testing.T) {
 	}
 }
 
-func TestKingDangerGrowsWithAttackers(t *testing.T) {
-	const g8 = 62
+func TestAttackersOnTheKingAddUp(t *testing.T) {
+	// The queen on h5 reaches the squares around the king on g8, the knight on e4 does not.
+	one := breakdownFEN(t, "r1bq1rk1/ppp2ppp/8/7Q/4N3/8/PPP2PPP/R1B2RK1 w - - 0 1").KingSafety
+	// On g5 the knight joins the attack.
+	two := breakdownFEN(t, "r1bq1rk1/ppp2ppp/8/6NQ/8/8/PPP2PPP/R1B2RK1 w - - 0 1").KingSafety
 
-	queen := chess.Bitboard(1) << 35  // d5, long diagonal toward g8
-	knight := chess.Bitboard(1) << 45 // f6, hits g8 and h7
-	occ := uint64(queen | knight)
-
-	if got := kingDanger(0, 0, 0, 0, occ, g8); got != 0 {
-		t.Fatalf("no attackers should mean no danger, got %d", got)
-	}
-
-	if got := kingDanger(0, 0, 0, 0, 0, -1); got != 0 {
-		t.Fatalf("no king should mean no danger, got %d", got)
-	}
-
-	one := kingDanger(0, 0, 0, queen, occ, g8)
-	two := kingDanger(knight, 0, 0, queen, occ, g8)
-
-	if one <= 0 {
-		t.Fatalf("queen aimed at the king ring should be dangerous, got %d", one)
-	}
-
-	if two <= 2*one {
-		t.Fatalf("a second attacker should raise danger by more than its own weight: one=%d two=%d", one, two)
-	}
-
-	if two > maxKingDanger {
-		t.Fatalf("danger %d exceeds cap %d", two, maxKingDanger)
-	}
-}
-
-func TestThreatPenalty(t *testing.T) {
-	if got := threatPenalty(BishopValue, 5); got != (BishopValue-PawnValue)/pawnThreatDivisor {
-		t.Fatalf("attacked bishop with escapes: penalty %d", got)
-	}
-
-	trapped := threatPenalty(BishopValue, 0)
-	free := threatPenalty(BishopValue, 5)
-
-	if trapped <= free {
-		t.Fatalf("a trapped piece must cost more: trapped=%d free=%d", trapped, free)
-	}
-
-	if threatPenalty(QueenValue, 3) <= threatPenalty(KnightValue, 3) {
-		t.Fatal("a more valuable piece must cost more")
+	if two <= one {
+		t.Fatalf("a second attacker should raise the danger: one=%d two=%d", one, two)
 	}
 }
 

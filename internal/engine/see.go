@@ -201,10 +201,9 @@ func nonPawnPieceCount(p *chess.Position, c chess.Color) int {
 	return bits.OnesCount64(uint64(b.BlackKnights | b.BlackBishops | b.BlackRooks | b.BlackQueens))
 }
 
+const mopUpMaxPhase = 6
+
 func kingCornerMopUp(b *chess.PieceBoards, phase, wMat, kMat int) int {
-	if phase > 6 {
-		return 0
-	}
 	diff := wMat - kMat
 	if diff >= RookValue && (b.BlackPawns|b.BlackKnights|b.BlackBishops|b.BlackRooks|b.BlackQueens) == 0 {
 		wk := kingSquareOf(b.WhiteKing)

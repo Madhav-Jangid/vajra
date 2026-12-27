@@ -84,6 +84,21 @@ go run ./cmd/match -rate 'games/*.pgn'
 
 Use `-h` for all options. `-min-score 0.6` makes the command exit with status 3 when player A scores below 60%, which is how CI uses it. A small number of games gives a wide margin, so judge a change by the margin as well as the score.
 
+## Tuning the evaluation
+
+The weights in `internal/engine/weights.go` are written by `cmd/tune`. It plays games of the engine against itself, keeps quiet positions from them, and adjusts the weights so that the evaluation predicts the results:
+
+```sh
+go run ./cmd/tune games -time 10m -seed 1 -out games-1.gz
+go run ./cmd/tune fit -data 'games-*.gz'
+```
+
+One process plays one game at a time, so start several with different seeds. One position in twenty is held back from the fit, and the new weights are written only if they predict those better too.
+
+The "Tune evaluation" workflow does this on ten machines, then plays the tuned engine against an older commit. Its artifact `tuned` holds the new `weights.go`. Commit the file only if the match shows a gain. The games can then be played again with the stronger engine.
+
+After adding a term, add its weights to the constants and to `weightGroups` in `terms.go`, and to `weights.go` in the same place.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request:

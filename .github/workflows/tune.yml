@@ -1,0 +1,164 @@
+name: Tune evaluation
+
+# Plays games of the engine against itself, fits the evaluation weights to them and
+# plays the tuned engine against an older version. The artifact "tuned" holds the new
+# weights.go; to use it, put it in internal/engine and commit it.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Minutes of games on each of 10 runners (2 for a quick trial)"
+        default: "60"
+      nodes:
+        description: "Nodes for each move"
+        default: "5000"
+      epochs:
+        description: "Passes over the data (50 for a quick trial)"
+        default: "1000"
+      old_ref:
+        description: "Commit or tag to play against"
+        default: "ba09925"
+      pairs:
+        description: "Most game pairs (10 for a quick trial)"
+        default: "1000"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # stops on errors inside pipes too
+
+jobs:
+  games:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    env:
+      MINUTES: ${{ inputs.minutes }}
+      NODES: ${{ inputs.nodes }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -o tune ./cmd/tune
+      # The engine keeps its state in globals, so every core gets its own process.
+      - name: Play
+        run: |
+          pids=()
+          for core in 0 1 2 3; do
+            ./tune games -out "games-$PART-$core.gz" -time "${MINUTES}m" -nodes "$NODES" \
+              -seed "$((GITHUB_RUN_NUMBER * 100 + PART * 4 + core))" &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-${{ matrix.part }}
+          path: games-*.gz
+          retention-days: 30
+
+  fit:
+    needs: games
+    if: ${{ !cancelled() }} # a lost runner only costs its games
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      EPOCHS: ${{ inputs.epochs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: games-*
+          path: games
+          merge-multiple: true
+      - name: Fit
+        run: |
+          go run ./cmd/tune fit -data 'games/*.gz' -epochs "$EPOCHS" | tee fit.txt
+          gofmt -l internal/engine/weights.go
+          go run ./cmd/uci bench | tail -5 | tee -a fit.txt
+          {
+            echo '### Fit'
+            echo '```'
+            tail -8 fit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tuned
+          path: |
+            fit.txt
+            internal/engine/weights.go
+          retention-days: 90
+
+  test:
+    needs: fit
+    if: ${{ !cancelled() && needs.fit.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: tuned
+      - run: go test -count=1 -timeout 20m ./internal/... ./cmd/...
+
+  match:
+    needs: fit
+    if: ${{ !cancelled() && needs.fit.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      OLD_REF: ${{ inputs.old_ref }}
+      PAIRS: ${{ inputs.pairs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: tuned
+      - name: Build
+        run: |
+          go build -o match ./cmd/match
+          go build -o new ./cmd/uci
+          git worktree add --detach "$RUNNER_TEMP/old" "$OLD_REF"
+          (cd "$RUNNER_TEMP/old" && go build -o "$GITHUB_WORKSPACE/old" ./cmd/uci)
+      - name: Play
+        run: |
+          {
+            echo "tuned $(git rev-parse --short HEAD) against $OLD_REF"
+            ./match -engine-a "$PWD/new" -engine-b "$PWD/old" -tc 4+0.04 -pairs "$PAIRS" \
+              -concurrency 2 -seed 41 -sprt 0,10 -options "Hash=16,Move Overhead=20"
+          } 2>&1 | tee match.txt
+      - name: Report
+        if: always()
+        run: |
+          {
+            echo '### Match'
+            head -1 match.txt
+            echo
+            grep '^games' match.txt | tail -1
+            echo
+            grep '^verdict' match.txt || echo "no verdict"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: match
+          path: match.txt
+          retention-days: 90

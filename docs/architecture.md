@@ -37,6 +37,7 @@ Vajra is a small chess engine written in Go with no dependencies outside the sta
 | `cmd/server` | HTTP and WebSocket server behind the web UI. |
 | `cmd/chess` | A terminal game against the engine. |
 | `cmd/match` | Self-play strength benchmark. |
+| `cmd/tune`, `internal/tune` | Plays games for tuning the evaluation and fits its weights to them. |
 
 Dependencies point one way: `uci` and `book` use `engine`, `engine` uses `chess`. Nothing in `chess` knows about search.
 
@@ -98,15 +99,17 @@ Threads use Lazy SMP. Each helper thread runs its own iterative deepening on a p
 
 | Term | Notes |
 | --- | --- |
-| Material | Pawn 100, knight 320, bishop 330, rook 500, queen 900. |
-| Piece-square tables | One table per piece. The king has separate middlegame and endgame tables. |
-| Pawn structure | Penalties for doubled and isolated pawns. |
-| Passed pawns | Bonus by rank, larger in the endgame. |
-| Pieces | Bishop pair, rooks on open and semi-open files. |
-| Mobility | Squares a knight, bishop, rook or queen can reach, minus squares guarded by enemy pawns and minus a typical value for the piece. |
-| King safety | Pawn shield in front of a castled king, a penalty for a king that has left its back ranks, and a penalty that grows with the number of enemy pieces attacking the squares around the king. Fades with the game phase. |
-| Threats | A penalty for a piece standing on a square attacked by an enemy pawn, larger when the piece has nowhere safe to go. |
+| Material | A value for each piece. The search uses its own fixed values for exchanges. |
+| Piece-square tables | One table per piece. |
+| Pawn structure | Doubled, isolated and backward pawns, and pawns that guard each other or stand side by side, by rank. |
+| Passed pawns | By rank, with corrections for a blocked pawn and for the distance of both kings. |
+| Pieces | Bishop pair, rooks on open files, half-open files and the seventh rank, knights and bishops on outposts. |
+| Mobility | A table per piece, indexed by the number of squares it can reach that no enemy pawn guards. |
+| Threats | Pieces attacked by a pawn, more so with nowhere safe to go, by a less valuable piece, or without protection. |
+| King safety | Pawn shield and open files near the king, a king that has left its back ranks, enemy pieces that reach the squares around the king, and checks they can give safely. |
 | Mop-up | In won endgames, rewards driving the losing king to a corner and bringing the winning king closer. |
+
+Every weight has a middlegame and an endgame value in one table, `weights.go`. The evaluation is a sum of weights times counts, so `cmd/tune` can ask for the counts of a position (`TraceEvaluate`) and fit the weights to game results. The endgame value is scaled down when each side has one bishop, on opposite colours, and only pawns beside it.
 
 ### King and pawn against king
 

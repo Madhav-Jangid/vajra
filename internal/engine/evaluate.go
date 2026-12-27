@@ -6,6 +6,8 @@ import (
 	"vajra/internal/chess"
 )
 
+// Piece values for the search: move ordering, exchanges and pruning. The
+// evaluation has its own in the weight table.
 const (
 	PawnValue   = 100
 	KnightValue = 320
@@ -37,102 +39,12 @@ func (e EvalBreakdown) Total() int {
 		e.KingSafety
 }
 
-var pawnPST = [64]int{
-	0, 0, 0, 0, 0, 0, 0, 0,
-	5, 10, 10, -20, -20, 10, 10, 5,
-	5, -5, -10, 0, 0, -10, -5, 5,
-	0, 0, 0, 20, 20, 0, 0, 0,
-	5, 5, 10, 25, 25, 10, 5, 5,
-	10, 10, 20, 30, 30, 20, 10, 10,
-	50, 50, 50, 50, 50, 50, 50, 50,
-	0, 0, 0, 0, 0, 0, 0, 0,
-}
-
-var knightPST = [64]int{
-	-50, -40, -30, -30, -30, -30, -40, -50,
-	-40, -20, 0, 0, 0, 0, -20, -40,
-	-30, 0, 10, 15, 15, 10, 0, -30,
-	-30, 5, 15, 20, 20, 15, 5, -30,
-	-30, 0, 15, 20, 20, 15, 0, -30,
-	-30, 5, 10, 15, 15, 10, 5, -30,
-	-40, -20, 0, 5, 5, 0, -20, -40,
-	-50, -40, -30, -30, -30, -30, -40, -50,
-}
-
-var bishopPST = [64]int{
-	-20, -10, -10, -10, -10, -10, -10, -20,
-	-10, 5, 0, 0, 0, 0, 5, -10,
-	-10, 10, 10, 10, 10, 10, 10, -10,
-	-10, 0, 10, 10, 10, 10, 0, -10,
-	-10, 5, 5, 10, 10, 5, 5, -10,
-	-10, 0, 5, 10, 10, 5, 0, -10,
-	-10, 0, 0, 0, 0, 0, 0, -10,
-	-20, -10, -10, -10, -10, -10, -10, -20,
-}
-
-var rookPST = [64]int{
-	0, 0, 0, 5, 5, 0, 0, 0,
-	-5, 0, 0, 0, 0, 0, 0, -5,
-	-5, 0, 0, 0, 0, 0, 0, -5,
-	-5, 0, 0, 0, 0, 0, 0, -5,
-	-5, 0, 0, 0, 0, 0, 0, -5,
-	-5, 0, 0, 0, 0, 0, 0, -5,
-	5, 10, 10, 10, 10, 10, 10, 5,
-	0, 0, 0, 0, 0, 0, 0, 0,
-}
-
-var queenPST = [64]int{
-	-20, -10, -10, -5, -5, -10, -10, -20,
-	-10, 0, 5, 0, 0, 0, 0, -10,
-	-10, 5, 5, 5, 5, 5, 0, -10,
-	0, 0, 5, 5, 5, 5, 0, -5,
-	-5, 0, 5, 5, 5, 5, 0, -5,
-	-10, 0, 5, 5, 5, 5, 0, -10,
-	-10, 0, 0, 0, 0, 0, 0, -10,
-	-20, -10, -10, -5, -5, -10, -10, -20,
-}
-
-var kingMGPST = [64]int{
-	20, 30, 10, 0, 0, 10, 30, 20,
-	20, 20, 0, 0, 0, 0, 20, 20,
-	-10, -20, -20, -20, -20, -20, -20, -10,
-	-20, -30, -30, -40, -40, -30, -30, -20,
-	-30, -40, -40, -50, -50, -40, -40, -30,
-	-30, -40, -40, -50, -50, -40, -40, -30,
-	-30, -40, -40, -50, -50, -40, -40, -30,
-	-30, -40, -40, -50, -50, -40, -40, -30,
-}
-
-var kingEGPST = [64]int{
-	-50, -30, -30, -30, -30, -30, -30, -50,
-	-30, -30, 0, 0, 0, 0, -30, -30,
-	-30, -10, 20, 30, 30, 20, -10, -30,
-	-30, -10, 30, 40, 40, 30, -10, -30,
-	-30, -10, 30, 40, 40, 30, -10, -30,
-	-30, -10, 20, 30, 30, 20, -10, -30,
-	-30, -20, -10, 0, 0, -10, -20, -30,
-	-50, -40, -30, -20, -20, -30, -40, -50,
-}
-
 const (
-	maxPhase = 24
+	maxPhase  = 24
+	fullScale = 64
 
-	bishopPairBonus   = 30
-	rookOpenFile      = 20
-	rookSemiOpenFile  = 10
-	doubledPawnPenalt = 12
-	isolatedPawnPen   = 12
-
-	shieldNear    = 10
-	shieldFar     = 5
-	shieldMissing = -15
-
-	exposedKingPenalty = 20
-)
-
-var (
-	passedMG = [8]int{0, 5, 10, 20, 35, 60, 100, 0}
-	passedEG = [8]int{0, 10, 20, 40, 70, 120, 200, 0}
+	// Opposite-coloured bishops with only pawns beside them are hard to win.
+	oppositeBishopScale = 36
 )
 
 const fileA uint64 = 0x0101010101010101
@@ -153,10 +65,6 @@ func gamePhase(b *chess.PieceBoards) int {
 	return min(phase, maxPhase)
 }
 
-func taper(mg, eg, phase int) int {
-	return (mg*phase + eg*(maxPhase-phase)) / maxPhase
-}
-
 func relRank(sq int, color chess.Color) int {
 	if color == chess.White {
 		return sq / 8
@@ -165,124 +73,346 @@ func relRank(sq int, color chess.Color) int {
 	return 7 - sq/8
 }
 
-func evalColor(
-	color chess.Color,
-	pawns, enemyPawns, knights, bishops, rooks, queens, king chess.Bitboard,
-	phase int,
-	occ, enemyPawnAttacks uint64,
-) EvalBreakdown {
+// aheadOf is all squares on the ranks in front of a square.
+func aheadOf(sq int, color chess.Color) uint64 {
+	rank := sq / 8
 
-	var e EvalBreakdown
-
-	flip := 0
 	if color == chess.Black {
-		flip = 56
+		return uint64(1)<<uint(8*rank) - 1
 	}
 
-	count := func(bb chess.Bitboard, value int, table *[64]int) {
-		for b := uint64(bb); b != 0; b &= b - 1 {
-			e.Material += value
-			e.PieceSquare += table[bits.TrailingZeros64(b)^flip]
-		}
+	if rank == 7 {
+		return 0
 	}
 
-	count(pawns, PawnValue, &pawnPST)
-	count(knights, KnightValue, &knightPST)
-	count(bishops, BishopValue, &bishopPST)
-	count(rooks, RookValue, &rookPST)
-	count(queens, QueenValue, &queenPST)
+	return ^uint64(0) << uint(8*(rank+1))
+}
 
-	ksq := kingSquareOf(king)
-	if ksq >= 0 {
-		e.PieceSquare += taper(kingMGPST[ksq^flip], kingEGPST[ksq^flip], phase)
+// The parts of an EvalBreakdown.
+const (
+	partMaterial = iota
+	partSquares
+	partPawns
+	partPassed
+	partPieces
+	partMobility
+	partThreats
+	partKing
+	numParts
+)
+
+// evaluator adds up the evaluation. Every term goes through add, so that the
+// tuner sees exactly what the engine counts.
+type evaluator struct {
+	parts [numParts]pair
+	trace *Trace
+
+	phase, scale, mopUp int
+}
+
+func (e *evaluator) add(part, weight, count int) {
+	w, sum := &weights[weight], &e.parts[part]
+	sum.mg += w.mg * count
+	sum.eg += w.eg * count
+
+	if e.trace != nil {
+		e.trace.Counts[weight] += count
+	}
+}
+
+// army is what one side has, and what its pieces attack.
+type army struct {
+	color chess.Color
+	sign  int // 1 for White, -1 for Black
+	flip  int // turns a square into the same one from White's side
+
+	pawns  uint64
+	pieces [4]uint64 // knights, bishops, rooks, queens
+	all    uint64
+	king   int // -1 without a king
+
+	pawnAttacks  uint64
+	minorAttacks uint64
+	rookAttacks  uint64
+	attacks      uint64    // of everything, king and pawns included
+	checks       [4]uint64 // squares from which a kind of piece could give check
+
+	attackers, attackWeight int // pieces that reach the squares around the enemy king
+}
+
+func newArmy(color chess.Color, pawns, knights, bishops, rooks, queens, king chess.Bitboard) army {
+	a := army{
+		color:  color,
+		sign:   1,
+		pawns:  uint64(pawns),
+		pieces: [4]uint64{uint64(knights), uint64(bishops), uint64(rooks), uint64(queens)},
+		all:    uint64(pawns | knights | bishops | rooks | queens | king),
+		king:   kingSquareOf(king),
 	}
 
-	own, enemy := uint64(pawns), uint64(enemyPawns)
-
-	for file := 0; file < 8; file++ {
-		onFile := bits.OnesCount64(own & fileMask(file))
-		if onFile > 1 {
-			e.PawnStructure -= (onFile - 1) * doubledPawnPenalt
-		}
-
-		if onFile > 0 && own&(fileMask(file-1)|fileMask(file+1)) == 0 {
-			e.PawnStructure -= onFile * isolatedPawnPen
-		}
+	if color == chess.Black {
+		a.sign, a.flip = -1, 56
 	}
 
-	for b := own; b != 0; b &= b - 1 {
-		sq := bits.TrailingZeros64(b)
-		file, rank := sq%8, sq/8
+	a.pawnAttacks = pawnAttacks(a.pawns, color)
+	a.attacks = a.pawnAttacks
 
-		var ahead uint64
-		if color == chess.White {
-			if rank < 7 {
-				ahead = ^uint64(0) << uint(8*(rank+1))
+	if a.king >= 0 {
+		a.attacks |= kingRing[a.king]
+	}
+
+	return a
+}
+
+func (e *evaluator) run(p *chess.Position) {
+	b := &p.Board
+
+	e.phase = gamePhase(b)
+	e.scale = endgameScale(b)
+
+	w := newArmy(chess.White, b.WhitePawns, b.WhiteKnights, b.WhiteBishops, b.WhiteRooks, b.WhiteQueens, b.WhiteKing)
+	k := newArmy(chess.Black, b.BlackPawns, b.BlackKnights, b.BlackBishops, b.BlackRooks, b.BlackQueens, b.BlackKing)
+	occ := w.all | k.all
+
+	// The later terms need to know what both sides attack.
+	e.pieces(&w, &k, occ)
+	e.pieces(&k, &w, occ)
+
+	e.pawns(&w, &k, occ)
+	e.pawns(&k, &w, occ)
+	e.threats(&w, &k)
+	e.threats(&k, &w)
+	e.king(&w, &k)
+	e.king(&k, &w)
+
+	if e.phase <= mopUpMaxPhase {
+		e.mopUp = kingCornerMopUp(b, e.phase, w.material(), k.material())
+	}
+}
+
+func (a *army) material() int {
+	return bits.OnesCount64(a.pawns)*PawnValue +
+		bits.OnesCount64(a.pieces[0])*KnightValue +
+		bits.OnesCount64(a.pieces[1])*BishopValue +
+		bits.OnesCount64(a.pieces[2])*RookValue +
+		bits.OnesCount64(a.pieces[3])*QueenValue
+}
+
+func (e *evaluator) placed(a *army, kind, sq int) {
+	e.add(partMaterial, wMaterial+kind, a.sign)
+	e.add(partSquares, wSquares+64*kind+(sq^a.flip), a.sign)
+}
+
+// kingAttackWeight is how much each kind of piece counts in an attack.
+var kingAttackWeight = [4]int{2, 2, 3, 5}
+
+func (e *evaluator) pieces(a, enemy *army, occ uint64) {
+	safe := ^a.all &^ enemy.pawnAttacks
+
+	var ring uint64
+
+	var checking [4]uint64
+
+	if enemy.king >= 0 {
+		ring = kingRing[enemy.king]
+		diagonal, straight := bishopAttacks(enemy.king, occ), rookAttacks(enemy.king, occ)
+		checking = [4]uint64{knightAttacks[enemy.king], diagonal, straight, diagonal | straight}
+	}
+
+	for kind, pieces := range a.pieces {
+		for ; pieces != 0; pieces &= pieces - 1 {
+			sq := bits.TrailingZeros64(pieces)
+
+			e.placed(a, kind+1, sq)
+
+			var attacks uint64
+
+			switch kind {
+			case 0:
+				attacks = knightAttacks[sq]
+			case 1:
+				attacks = bishopAttacks(sq, occ)
+			case 2:
+				attacks = rookAttacks(sq, occ)
+			default:
+				attacks = rookAttacks(sq, occ) | bishopAttacks(sq, occ)
 			}
-		} else {
-			ahead = (uint64(1) << uint(8*rank)) - 1
-		}
 
-		front := (fileMask(file-1) | fileMask(file) | fileMask(file+1)) & ahead
+			a.attacks |= attacks
+			a.checks[kind] |= attacks & checking[kind]
 
-		if enemy&front == 0 {
-			r := relRank(sq, color)
-			e.PassedPawns += taper(passedMG[r], passedEG[r], phase)
+			if attacks&ring != 0 {
+				a.attackers++
+				a.attackWeight += kingAttackWeight[kind]
+			}
+
+			reach := attacks & safe
+			e.add(partMobility, wMobility+kind*mobilityRange+bits.OnesCount64(reach), a.sign)
+
+			if enemy.pawnAttacks&(1<<uint(sq)) != 0 {
+				e.add(partThreats, wPawnThreat+kind, a.sign)
+
+				// Taking the pawn does not count as an escape.
+				if reach&^enemy.pawns == 0 {
+					e.add(partThreats, wTrapped+kind, a.sign)
+				}
+			}
+
+			switch kind {
+			case 0, 1:
+				a.minorAttacks |= attacks
+
+				if a.outpost(enemy, sq) {
+					e.add(partPieces, wOutpost+kind, a.sign)
+				}
+			case 2:
+				a.rookAttacks |= attacks
+				file := fileMask(sq % 8)
+
+				if a.pawns&file == 0 {
+					if enemy.pawns&file == 0 {
+						e.add(partPieces, wRookOpen, a.sign)
+					} else {
+						e.add(partPieces, wRookHalfOpen, a.sign)
+					}
+				}
+
+				if relRank(sq, a.color) == 6 {
+					e.add(partPieces, wRookSeventh, a.sign)
+				}
+			}
 		}
 	}
 
-	if bits.OnesCount64(uint64(bishops)) >= 2 {
-		e.Pieces += bishopPairBonus
+	if bits.OnesCount64(a.pieces[1]) >= 2 {
+		e.add(partPieces, wBishopPair, a.sign)
+	}
+}
+
+// outpost is a square on ranks 4 to 6 that a pawn guards and that no enemy pawn
+// can ever attack.
+func (a *army) outpost(enemy *army, sq int) bool {
+	if r := relRank(sq, a.color); r < 3 || r > 5 || a.pawnAttacks&(1<<uint(sq)) == 0 {
+		return false
 	}
 
-	for b := uint64(rooks); b != 0; b &= b - 1 {
-		sq := bits.TrailingZeros64(b)
-		mask := fileMask(sq % 8)
+	beside := fileMask(sq%8-1) | fileMask(sq%8+1)
+
+	return enemy.pawns&beside&aheadOf(sq, a.color) == 0
+}
+
+func (e *evaluator) pawns(a, enemy *army, occ uint64) {
+	for left := a.pawns; left != 0; left &= left - 1 {
+		sq := bits.TrailingZeros64(left)
+		file, rank := sq%8, relRank(sq, a.color)
+
+		e.placed(a, 0, sq)
+
+		if rank == 0 || rank == 7 {
+			continue // cannot happen in a game
+		}
+
+		stop := sq + 8*a.sign
+		ahead := aheadOf(sq, a.color)
+		beside := fileMask(file-1) | fileMask(file+1)
+		sameRank := uint64(0xff) << uint(sq&^7)
+
+		if a.pawns&fileMask(file)&ahead != 0 {
+			e.add(partPawns, wDoubled, a.sign)
+		}
+
+		near := beside & (uint64(5) << uint(sq) >> 1) & sameRank // the squares left and right
 
 		switch {
-		case (own|enemy)&mask == 0:
-			e.Pieces += rookOpenFile
-		case own&mask == 0:
-			e.Pieces += rookSemiOpenFile
+		case a.pawns&beside == 0:
+			e.add(partPawns, wIsolated, a.sign)
+		case a.pawnAttacks&(1<<uint(sq)) != 0 || a.pawns&near != 0:
+			e.add(partPawns, wConnected+rank, a.sign)
+		case a.pawns&beside&^ahead == 0 && enemy.pawnAttacks&(1<<uint(stop)) != 0:
+			e.add(partPawns, wBackward, a.sign)
 		}
 
-		if relRank(sq, color) == 6 {
-			e.Pieces += taper(15, 25, phase)
+		if enemy.pawns&(beside|fileMask(file))&ahead != 0 {
+			continue
+		}
+
+		e.add(partPassed, wPassed+rank, a.sign)
+
+		if occ&(1<<uint(stop)) != 0 {
+			e.add(partPassed, wPassedBlocked+rank, a.sign)
+		}
+
+		if rank >= 3 && a.king >= 0 && enemy.king >= 0 {
+			e.add(partPassed, wPassedOwnKing+rank, a.sign*squareDistance(a.king, stop))
+			e.add(partPassed, wPassedEnemyKing+rank, a.sign*squareDistance(enemy.king, stop))
+		}
+	}
+}
+
+func (e *evaluator) threats(a, enemy *army) {
+	if n := bits.OnesCount64(a.minorAttacks & enemy.pieces[2]); n > 0 {
+		e.add(partThreats, wMinorOnRook, a.sign*n)
+	}
+
+	if n := bits.OnesCount64(a.minorAttacks & enemy.pieces[3]); n > 0 {
+		e.add(partThreats, wMinorOnQueen, a.sign*n)
+	}
+
+	if n := bits.OnesCount64(a.rookAttacks & enemy.pieces[3]); n > 0 {
+		e.add(partThreats, wRookOnQueen, a.sign*n)
+	}
+
+	pieces := enemy.pieces[0] | enemy.pieces[1] | enemy.pieces[2] | enemy.pieces[3]
+
+	if n := bits.OnesCount64(pieces & a.attacks &^ enemy.attacks); n > 0 {
+		e.add(partThreats, wHanging, a.sign*n)
+	}
+}
+
+func (e *evaluator) king(a, enemy *army) {
+	if a.king < 0 {
+		return
+	}
+
+	e.add(partSquares, wSquares+64*5+(a.king^a.flip), a.sign)
+
+	// One piece alone is no attack.
+	if enemy.attackers >= 2 {
+		e.add(partKing, wKingAttack+min(enemy.attackWeight, kingAttackRange-1), a.sign)
+	}
+
+	for kind, checks := range enemy.checks {
+		if checks&^a.attacks&^enemy.all != 0 {
+			e.add(partKing, wSafeCheck+kind, a.sign)
 		}
 	}
 
-	ownOcc := uint64(pawns | knights | bishops | rooks | queens | king)
-	e.Mobility, e.Threats = mobilityScore(knights, bishops, rooks, queens, ownOcc, occ, enemyPawnAttacks, uint64(enemyPawns), phase)
+	rank := relRank(a.king, a.color)
 
-	if ksq >= 0 {
-		kr := relRank(ksq, color)
+	if rank > 1 {
+		e.add(partKing, wKingExposed, a.sign*(rank-1))
 
-		if kr > 1 {
-			e.KingSafety -= taper(exposedKingPenalty*(kr-1), 0, phase)
-			return e
-		}
-
-		shield := 0
-
-		for f := ksq%8 - 1; f <= ksq%8+1; f++ {
-			if f < 0 || f > 7 {
-				continue
-			}
-
-			switch {
-			case pawnAt(own, f, kr+1, color):
-				shield += shieldNear
-			case pawnAt(own, f, kr+2, color):
-				shield += shieldFar
-			default:
-				shield += shieldMissing
-			}
-		}
-
-		e.KingSafety += taper(shield, 0, phase)
+		return
 	}
 
-	return e
+	for f := a.king%8 - 1; f <= a.king%8+1; f++ {
+		if f < 0 || f > 7 {
+			continue
+		}
+
+		switch {
+		case pawnAt(a.pawns, f, rank+1, a.color):
+			e.add(partKing, wShieldNear, a.sign)
+		case pawnAt(a.pawns, f, rank+2, a.color):
+			e.add(partKing, wShieldFar, a.sign)
+		default:
+			e.add(partKing, wShieldMissing, a.sign)
+		}
+
+		if a.pawns&fileMask(f) == 0 {
+			e.add(partKing, wKingOpenFile, a.sign)
+		}
+	}
 }
 
 func pawnAt(pawns uint64, file, relativeRank int, color chess.Color) bool {
@@ -298,30 +428,41 @@ func pawnAt(pawns uint64, file, relativeRank int, color chess.Color) bool {
 	return pawns&(uint64(1)<<uint(rank*8+file)) != 0
 }
 
+const lightSquares uint64 = 0x55aa55aa55aa55aa
+
+// endgameScale is how much of the endgame score counts, out of fullScale.
+func endgameScale(b *chess.PieceBoards) int {
+	if b.WhiteKnights|b.BlackKnights|b.WhiteRooks|b.BlackRooks|b.WhiteQueens|b.BlackQueens != 0 {
+		return fullScale
+	}
+
+	w, k := uint64(b.WhiteBishops), uint64(b.BlackBishops)
+
+	if bits.OnesCount64(w) == 1 && bits.OnesCount64(k) == 1 && (w&lightSquares == 0) != (k&lightSquares == 0) {
+		return oppositeBishopScale
+	}
+
+	return fullScale
+}
+
 func EvaluateBreakdown(p *chess.Position) EvalBreakdown {
-	b := &p.Board
-	phase := gamePhase(b)
-	occ := uint64(b.Occupied())
+	var e evaluator
 
-	w := evalColor(chess.White, b.WhitePawns, b.BlackPawns, b.WhiteKnights, b.WhiteBishops, b.WhiteRooks, b.WhiteQueens, b.WhiteKing, phase, occ, pawnAttacks(uint64(b.BlackPawns), chess.Black))
-	k := evalColor(chess.Black, b.BlackPawns, b.WhitePawns, b.BlackKnights, b.BlackBishops, b.BlackRooks, b.BlackQueens, b.BlackKing, phase, occ, pawnAttacks(uint64(b.WhitePawns), chess.White))
+	e.run(p)
 
-	dangerOnWhite := kingDanger(b.BlackKnights, b.BlackBishops, b.BlackRooks, b.BlackQueens, occ, kingSquareOf(b.WhiteKing))
-	dangerOnBlack := kingDanger(b.WhiteKnights, b.WhiteBishops, b.WhiteRooks, b.WhiteQueens, occ, kingSquareOf(b.BlackKing))
-
-	w.KingSafety -= taper(dangerOnWhite, 0, phase)
-	k.KingSafety -= taper(dangerOnBlack, 0, phase)
-	mopUp := kingCornerMopUp(b, phase, w.Material, k.Material)
+	part := func(i int) int {
+		return (e.parts[i].mg*e.phase*fullScale + e.parts[i].eg*(maxPhase-e.phase)*e.scale) / (maxPhase * fullScale)
+	}
 
 	return EvalBreakdown{
-		Material:      w.Material - k.Material,
-		PieceSquare:   w.PieceSquare - k.PieceSquare,
-		PawnStructure: w.PawnStructure - k.PawnStructure,
-		PassedPawns:   w.PassedPawns - k.PassedPawns,
-		Pieces:        w.Pieces - k.Pieces + mopUp,
-		Mobility:      w.Mobility - k.Mobility,
-		Threats:       w.Threats - k.Threats,
-		KingSafety:    w.KingSafety - k.KingSafety,
+		Material:      part(partMaterial),
+		PieceSquare:   part(partSquares),
+		PawnStructure: part(partPawns),
+		PassedPawns:   part(partPassed),
+		Pieces:        part(partPieces) + e.mopUp,
+		Mobility:      part(partMobility),
+		Threats:       part(partThreats),
+		KingSafety:    part(partKing),
 	}
 }
 
@@ -357,44 +498,4 @@ func pieceValue(piece chess.PieceType) int {
 	default:
 		return 0
 	}
-}
-
-func pieceSquareBonus(
-	piece chess.PieceType,
-	color chess.Color,
-	square int,
-) int {
-	if color == chess.Black {
-		square = flipSquare(square)
-	}
-
-	switch piece {
-	case chess.WhitePawn, chess.BlackPawn:
-		return pawnPST[square]
-
-	case chess.WhiteKnight, chess.BlackKnight:
-		return knightPST[square]
-
-	case chess.WhiteBishop, chess.BlackBishop:
-		return bishopPST[square]
-
-	case chess.WhiteRook, chess.BlackRook:
-		return rookPST[square]
-
-	case chess.WhiteQueen, chess.BlackQueen:
-		return queenPST[square]
-
-	case chess.WhiteKing, chess.BlackKing:
-		return kingMGPST[square]
-
-	default:
-		return 0
-	}
-}
-
-func flipSquare(square int) int {
-	file := square % 8
-	rank := square / 8
-
-	return (7-rank)*8 + file
 }
