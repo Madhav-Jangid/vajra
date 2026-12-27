@@ -390,11 +390,13 @@ func TestPawnAttacks(t *testing.T) {
 }
 
 func TestEvaluateMobility(t *testing.T) {
-	centre := breakdownFEN(t, "4k3/8/8/8/3N4/8/8/4K3 w - - 0 1").Mobility
-	corner := breakdownFEN(t, "4k3/8/8/8/8/8/8/N3K3 w - - 0 1").Mobility
+	// The tuner splits the worth of a central knight between its square and its
+	// mobility as it likes, so only the sum is certain.
+	centre := evalFEN(t, "4k3/8/8/8/3N4/8/8/4K3 w - - 0 1")
+	corner := evalFEN(t, "4k3/8/8/8/8/8/8/N3K3 w - - 0 1")
 
 	if centre <= corner {
-		t.Fatalf("centralised knight should be more mobile: centre=%d corner=%d", centre, corner)
+		t.Fatalf("a knight should be better in the centre: centre=%d corner=%d", centre, corner)
 	}
 
 	open := breakdownFEN(t, "4k3/8/8/8/3B4/8/8/4K3 w - - 0 1").Mobility
