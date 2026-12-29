@@ -130,6 +130,8 @@ A second pass played new games with that engine (3.5 million positions, 5,000 no
 
 The bench signature is now **797,107**.
 
+After both passes, `fa1948b` beat `2de6db5` (the version before tuning) by **+244.1 ± 82.2** Elo in 66 games (+47 =12 −7) at 4 seconds + 0.04 seconds a move, where the sequential test accepted it. Against Stockfish 19 across 864 games (2700–3190 Elo, 120 seconds + 1 second a move, 2026-12-29), the rating rose from **2750 ± 24** (`2de6db5`) to **2871 ± 22** Elo.
+
 ## Multi-threaded search
 
 Each row searches three positions (start, Kiwipete and an Italian game middlegame) for 5 seconds each and reports the reported speed (nodes from all threads) and the depth reached.

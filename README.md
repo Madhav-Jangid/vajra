@@ -4,7 +4,7 @@ Vajra is a UCI chess engine written in Go. It is a single static binary of about
 
 It also comes with a browser game, so you can play against it without installing a GUI.
 
-- **Strong.** About 2750 Elo against Stockfish's strength settings, see [below](#engine-strength).
+- **Strong.** About 2871 Elo against Stockfish's strength settings, see [below](#engine-strength).
 - **Fast.** More than a million nodes per second on one thread of an AMD Ryzen 5 5600H. Move generation runs perft at 6 to 8 million nodes per second.
 - **Correct.** Perft counts match the published values for the standard positions, and the test suite has 325 tests and 687 subtests.
 - **Reproducible.** `vajra bench` prints a deterministic node count, so any change to how the engine searches shows up as a different number.
@@ -100,20 +100,20 @@ The speeds are from version 0.1.0 on an Intel Core i7-12700 with 16 GB of memory
 
 ### Engine strength
 
-**2750 ± 24 Elo** (95% margin), from 864 games against Stockfish 19 at six strength settings, played on 2026-12-27:
+**2871 ± 22 Elo** (95% margin), from 864 games against Stockfish 19 at six strength settings, played on 2026-12-29:
 
 | Opponent | Games | Won | Drawn | Lost | Score |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Stockfish at 2500 | 144 | 110 | 7 | 27 | 78.8% |
-| Stockfish at 2600 | 144 | 92 | 10 | 42 | 67.4% |
-| Stockfish at 2700 | 144 | 78 | 18 | 48 | 60.4% |
-| Stockfish at 2800 | 144 | 54 | 19 | 71 | 44.1% |
-| Stockfish at 2900 | 144 | 31 | 27 | 86 | 30.9% |
-| Stockfish at 3000 | 144 | 11 | 30 | 103 | 18.1% |
+| Stockfish at 2700 | 144 | 104 | 11 | 29 | 76.0% |
+| Stockfish at 2800 | 144 | 68 | 32 | 44 | 58.3% |
+| Stockfish at 2900 | 144 | 51 | 31 | 62 | 46.2% |
+| Stockfish at 3000 | 144 | 20 | 44 | 80 | 29.2% |
+| Stockfish at 3100 | 144 | 10 | 41 | 93 | 21.2% |
+| Stockfish at 3190 | 144 | 4 | 34 | 106 | 14.6% |
 
-Conditions: commit `2de6db5`, one thread and 256 MB of hash for each engine, 120 seconds + 1 second a move, generated openings played with both colours, no adjudication, on GitHub's machines. The "Vajra vs Stockfish Strength Ladder" workflow repeats it.
+Conditions: commit `fa1948b`, one thread and 256 MB of hash for each engine, 120 seconds + 1 second a move, generated openings played with both colours, no adjudication, on GitHub's machines. The "Vajra vs Stockfish Strength Ladder" workflow repeats it.
 
-This is an estimate on the scale of Stockfish's strength settings, not a FIDE or rating list number. The margin covers luck only, not errors in those settings or the effect of the hardware. An earlier test of Vajra 0.1.0 gave 2512 under other conditions, so the two are not directly comparable.
+This is an estimate on the scale of Stockfish's strength settings, not a FIDE or rating list number. The margin covers luck only, not errors in those settings or the effect of the hardware. Earlier runs gave 2750 ± 24 on commit `2de6db5` (before evaluation tuning, against Stockfish 2500–3000) and 2512 for Vajra 0.1.0 under other conditions.
 You can measure the effect of any change yourself:
 
 ```sh
