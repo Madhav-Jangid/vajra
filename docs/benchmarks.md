@@ -124,7 +124,11 @@ The evaluation became one table of weights with several new terms, and the weigh
 
 On a GitHub runner at 4 seconds + 0.04 seconds a move, the tuned engine beat the version before it (`ba09925`) by **+209 ± 68** Elo in 104 games (+67 =26 −11), where the sequential test stopped. A match that stops early on a good result tends to overstate the gain, and games against an earlier version of the same engine do so too.
 
-The bench signature is now **799,181**.
+The bench signature after that pass was 799,181.
+
+A second pass played new games with that engine (3.5 million positions, 5,000 nodes a move) and held neighbouring steps of each mobility table together. The error of the predicted result on positions held back from the fit fell from 0.031420 to 0.031024. On a GitHub runner at 4 seconds + 0.04 seconds a move, it beat `7f9cd97` by **+27.1 ± 16.9** Elo in 988 games (+377 =311 −300), where the sequential test accepted it.
+
+The bench signature is now **797,107**.
 
 ## Multi-threaded search
 

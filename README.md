@@ -91,7 +91,7 @@ The speeds are from version 0.1.0 on an Intel Core i7-12700 with 16 GB of memory
 
 | | Result |
 | --- | --- |
-| Bench signature now, depth 10, 12 positions | 799,181 nodes |
+| Bench signature now, depth 10, 12 positions | 797,107 nodes |
 | Bench in version 0.1.0, 1 thread | 6,186,314 nodes in 13.9 s, 445,604 nodes per second |
 | Perft (start position, Kiwipete, position 3) | 6.1, 7.8 and 6.2 million nodes per second |
 | Search speed with 1, 2, 4 and 8 threads | 0.54, 1.04, 2.06 and 3.79 million nodes per second |
